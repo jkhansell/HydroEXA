@@ -55,6 +55,14 @@ namespace amrex {
  * \param mapper  Interpolation operator; ``cell_cons_interp`` (conservative
  *                piecewise-constant) for state data, ``pc_interp`` (piecewise
  *                constant) for terrain, where conservation is meaningless.
+ *
+ * \note The component offsets passed to AMReX are ``scomp`` for the coarse
+ * boundary functor and ``dcomp`` for the fine one and for \p bcs.  AMReX maps
+ * component ``n`` of the filled range to ``bcs[offset + n - dcomp]``, so a
+ * hard-coded 0 silently applies component 0's BC to every component whenever
+ * ``dcomp != 0`` -- which for the conserved state means filling the momentum
+ * ghosts with the depth (``reflect_even``) condition, i.e. an open boundary
+ * that looks like a wall in the depth field only.
  */
 template <typename MF, typename PhysBC, typename Interp = decltype(&cell_cons_interp)>
 std::enable_if_t<IsFabArray<MF>::value>
@@ -69,10 +77,10 @@ FillCoarsePatchFrom (MF& mf, Real time,
     InterpFromCoarseLevel(mf, time,
                           cmf, scomp, dcomp, ncomp,
                           cgeom, fgeom,
-                          cphysbc, 0, fphysbc, 0,
+                          cphysbc, scomp, fphysbc, dcomp,
                           ratio,
                           mapper,
-                          bcs, 0);
+                          bcs, dcomp);
 }
 
 /**
@@ -126,15 +134,15 @@ FillPatchFrom (MF& mf, Real time,
 {
     if (cmf.empty()) {
         FillPatchSingleLevel(mf, time, fmf, ftime, scomp, dcomp, ncomp,
-                             fgeom, fphysbc, 0);
+                             fgeom, fphysbc, dcomp);
     } else {
         FillPatchTwoLevels(mf, time, cmf, ctime, fmf, ftime,
                            scomp, dcomp, ncomp,
                            cgeom, fgeom,
-                           cphysbc, 0, fphysbc, 0,
+                           cphysbc, scomp, fphysbc, dcomp,
                            ratio,
                            mapper,
-                           bcs, 0);
+                           bcs, dcomp);
     }
 }
 
