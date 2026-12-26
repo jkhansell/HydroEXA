@@ -207,6 +207,21 @@ Roe::compute_amrex_effective_fluxes(
         amrex::Real huj = U(ri, rj, k, 1);
         amrex::Real hvj = U(ri, rj, k, 2);
 
+        // NODATA face: a bed at the -9999 sentinel means one side of this
+        // face is outside the valid terrain database, so the face carries no
+        // flux or source.  Without this test h = max(0, eta - (-9999)) would
+        // fabricate a state ~eta + 9999 deep out of the sentinel.
+        if (std::abs(zi + 9999.0) < Tolerances::TOL10() ||
+            std::abs(zj + 9999.0) < Tolerances::TOL10())
+        {
+            for (int c = 0; c < 3; ++c) {
+                F(i, j, k, c) = 0.0;
+                S_minus(i, j, k, c) = 0.0;
+                S_plus(i, j, k, c) = 0.0;
+            }
+            return;
+        }
+
         amrex::Real fluxes[3] = {};
         amrex::Real S_m[3] = {};
         amrex::Real S_p[3] = {};
@@ -405,6 +420,28 @@ Roe::compute_fluxes_Impl(SolverContext ctx, int lev, amrex::Real dt, amrex::Real
                                  - (dt_local/dy_local) * (Fy(i,j+1,k,n) - Fy(i,j,k,n))
                                  - (dt_local/dx_local) * (Splus_x(i+1,j,k,n) + Sminus_x(i,j,k,n))
                                  - (dt_local/dy_local) * (Splus_y(i,j+1,k,n) + Sminus_y(i,j,k,n));
+                }
+
+                // --- Wet/dry clamp ---
+                // The update can leave a cell that drained below zero depth,
+                // or with momentum stranded on a film too thin to carry it.
+                // Below TOLDRY the cell is dry: depth is clamped to zero and
+                // both momentum components are discarded.  Between TOLDRY and
+                // DEPTH the water is kept but the momentum is not: a thin film
+                // has no meaningful transport, and letting it carry momentum
+                // is how a drying front starts to chatter (serghei applies the
+                // same rule at its hmin threshold).
+                const amrex::Real h = u_n(i,j,k,0);
+                if (h < Tolerances::TOLDRY())
+                {
+                    u_n(i,j,k,0) = std::max(h, amrex::Real(0.0));
+                    u_n(i,j,k,1) = 0.0;
+                    u_n(i,j,k,2) = 0.0;
+                }
+                else if (h < Tolerances::DEPTH())
+                {
+                    u_n(i,j,k,1) = 0.0;
+                    u_n(i,j,k,2) = 0.0;
                 }
             });
         }

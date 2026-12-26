@@ -226,6 +226,22 @@ class AmrMeshState : public amrex::AmrCore {
         /// Derive eta from an arbitrary state into \p dst, including ghosts.
         void DeriveEtaFrom(int lev, const amrex::MultiFab& Usrc, amrex::MultiFab& dst);
 
+        /**
+         * \brief Post-step wet/dry momentum mask (port of serghei's
+         *        ``wetDryCorrection``, TimeIntegrator.h).
+         *
+         * For every cell holding at least ``Tolerances::DEPTH()`` of water,
+         * discard a momentum component whose face neighbour lies uphill of
+         * the cell's free surface and is dry (``h < Tolerances::TOLDRY()``),
+         * or is NODATA: water may only advance by raising η above the
+         * neighbour's bed, never by carrying momentum into dry land or into
+         * unmapped terrain.  Mass is untouched, so the mask is
+         * non-conservative by design -- the same contract serghei's
+         * correction has.  Lake-at-rest is a no-op: a uniform η is never
+         * below a neighbour's bed.
+         */
+        void WetDryCorrection(int lev);
+
         // Accessible to HydroEXA top class
         amrex::Vector<amrex::Real> t_new;   ///< Time of \c U_new, per level.
         amrex::Vector<amrex::Real> t_old;   ///< Time of \c U_old, per level.

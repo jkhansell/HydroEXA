@@ -3,6 +3,7 @@
 
 #include <state/AmrMeshState.H>
 #include <utils/Logging.H>
+#include <utils/Constants.H>
 #include <solvers/SolverVariant.H>
 #include <solvers/kernels/Roe.H>
 
@@ -158,6 +159,13 @@ void AmrMeshState::AdvanceLevel(int lev, amrex::Real time, amrex::Real dt)
 
     solver.compute_fluxes(ctx, lev, dt, time);
 
+    // Wet/dry momentum mask, immediately after the update and before the eta
+    // refresh (serghei applies its correction in the same position: right
+    // after the state update, on freshly exchanged neighbour data).  The
+    // correction only touches momenta, so the eta refresh below is unaffected
+    // by its order.
+    WetDryCorrection(lev);
+
     // Eta = h + z is a live state variable.  Refresh it from the updated
     // conserved state so that finer levels (which FillPatch it) and the
     // eta-based depth reconstruction always see the current free surface.
@@ -169,4 +177,114 @@ void AmrMeshState::AdvanceLevel(int lev, amrex::Real time, amrex::Real dt)
     // refresh exists only to keep ctx.Eta fresh for the Roe solver, whose
     // kernels read it directly.  Removing it (and ctx.Eta) is a later step.
     ComputeEta(lev, false);
+}
+
+/* ------------------------------------------------------------------ */
+/*  WetDryCorrection — post-step momentum mask at dry/uphill fronts    */
+/*                                                                     */
+/*  Port of serghei's wetDryCorrection (TimeIntegrator.h): for every   */
+/*  cell that still holds water, discard a momentum component whose    */
+/*  face neighbour lies above the cell's free surface AND is dry, or   */
+/*  is NODATA.  Water then advances only by raising η above the        */
+/*  neighbour's bed — never by carrying momentum into dry land.  Mass  */
+/*  is untouched (a non-conservative mask, by design).                 */
+/*                                                                     */
+/*  Threshold mapping (serghei -> HydroEXA):                           */
+/*    hmin    (drydepth, ~1e-4)  ->  Tolerances::DEPTH()  (gate)       */
+/*    TOL_WETDRY (neighbour dry) ->  Tolerances::TOLDRY() (the solver's*/
+/*                                   own dry branch, deliberately below */
+/*                                   DEPTH to avoid shoreline chatter)  */
+/*  The reflective-wall clause is deliberately NOT ported: serghei's   */
+/*  OUTER_REFLECTIVE_CELL is a cell-centred wall type, while our walls */
+/*  are BCRec ghost fills — the flux-level no-penetration BCs already  */
+/*  handle them, and a wall ghost carries h >= DEPTH so the uphill     */
+/*  test never fires there anyway.                                     */
+/* ------------------------------------------------------------------ */
+void AmrMeshState::WetDryCorrection(int lev)
+{
+    BL_PROFILE("AmrMeshState::WetDryCorrection");
+
+    const amrex::Real time = t_new[lev];
+
+    // The neighbour test reads face neighbours across grid, coarse-fine and
+    // process boundaries, which live in ghost cells — and U_new's own ghost
+    // ring still holds pre-update values: nothing exchanges U_new/U_old
+    // during stepping (FillBoundary on them happens only at level creation
+    // and prolongation), and the update kernel writes tile regions only.
+    // Fill a one-component scratch with the fresh depth: FillPatch fills the
+    // tile-boundary, coarse-fine and physical-BC ghosts from the updated
+    // state (it does no MPI communication — that is the caller's job per the
+    // AMReX contract), then FillBoundary exchanges the ghost ring across MPI
+    // ranks, so the test sees fresh neighbours across rank boundaries too —
+    // the same exchange-then-correct order serghei uses (exchangeMPIh before
+    // wetDryCorrection).
+    amrex::MultiFab H_g(U_new[lev].boxArray(), U_new[lev].DistributionMap(), 1, 1);
+    FillPatch(lev, time, H_g, U_bcs, 0, 1);
+    H_g.FillBoundary(Geom(lev).periodicity());
+
+    // Terrain needs no fill: the DynamicTerrain ghost ring is static and
+    // valid from level creation/remake onward (RemakeLevel refills it via
+    // TerrainMapStaticToDynamic before the swap), and DeriveEtaFrom already
+    // reads it over the grown tilebox every step.
+
+    for (amrex::MFIter mfi(U_new[lev], amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi)
+    {
+        const amrex::Box& bx = mfi.validbox();
+        auto const& u    = U_new[lev].array(mfi);
+        auto const& h_nb = H_g.const_array(mfi);
+        auto const& z    = DynamicTerrain[lev].const_array(mfi);
+
+        amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept
+        {
+            const amrex::Real h_ij = u(i,j,k,0);
+
+            // Gate on the same dry-depth threshold as the update clamps:
+            // below DEPTH their momentum has already been discarded, so
+            // there is nothing left to mask here.
+            if (h_ij < Tolerances::DEPTH()) { return; }
+
+            const amrex::Real eta_ij = h_ij + z(i,j,k,0);
+
+            // --- x direction ---
+            {
+                const amrex::Real z_E = z(i+1,j,k,0);
+                const amrex::Real z_W = z(i-1,j,k,0);
+
+                const bool dry_E = h_nb(i+1,j,k,0) < Tolerances::TOLDRY();
+                const bool dry_W = h_nb(i-1,j,k,0) < Tolerances::TOLDRY();
+                // A NODATA bed can never satisfy the uphill test (-9999 is
+                // below every η), so unmapped neighbours need their own
+                // clause — serghei has the same split.
+                const bool nod_E = std::abs(z_E + 9999.0) < Tolerances::TOL10();
+                const bool nod_W = std::abs(z_W + 9999.0) < Tolerances::TOL10();
+
+                // Zero hu when it points into dry uphill terrain or into
+                // unmapped terrain.
+                if ((eta_ij < z_E && dry_E) ||
+                    (eta_ij < z_W && dry_W) ||
+                    nod_E || nod_W)
+                {
+                    u(i,j,k,1) = 0.0;
+                }
+            }
+
+            // --- y direction ---
+            {
+                const amrex::Real z_N = z(i,j+1,k,0);
+                const amrex::Real z_S = z(i,j-1,k,0);
+
+                const bool dry_N = h_nb(i,j+1,k,0) < Tolerances::TOLDRY();
+                const bool dry_S = h_nb(i,j-1,k,0) < Tolerances::TOLDRY();
+                const bool nod_N = std::abs(z_N + 9999.0) < Tolerances::TOL10();
+                const bool nod_S = std::abs(z_S + 9999.0) < Tolerances::TOL10();
+
+                if ((eta_ij < z_N && dry_N) ||
+                    (eta_ij < z_S && dry_S) ||
+                    nod_N || nod_S)
+                {
+                    u(i,j,k,2) = 0.0;
+                }
+            }
+        });
+    }
 }
