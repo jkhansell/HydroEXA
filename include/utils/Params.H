@@ -104,7 +104,7 @@ struct BCParams
 struct PhysicsParameters
 {
     amrex::Real cfl{0.5};                         ///< CFL number for the timestep (``HydroEXA.cfl``).
-    std::string model{"Roe"};                     ///< Solver: ``Roe`` or ``HydrostaticRoe``.
+    std::string model{"Roe"};                     ///< Riemann solver (``Roe``).
     amrex::Vector<amrex::Real> h_grad_thresh;     ///< Per-level depth-gradient tagging threshold.
     amrex::Vector<amrex::Real> umag_grad_thresh;  ///< Per-level velocity-gradient tagging threshold.
     amrex::Vector<amrex::Real> z_grad_thresh;     ///< Per-level bed-slope tagging threshold.

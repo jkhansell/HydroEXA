@@ -1,6 +1,5 @@
 set(solvers_sources
     Roe.cpp
-    HydrostaticRoe.cpp
 )
 
 add_library(solvers OBJECT ${solvers_sources})

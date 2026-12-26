@@ -5,7 +5,7 @@
 # Usage:
 #   bash run.sh <solver> <variant> <exe> [np] [tag] [machine]
 #
-#   solver   roe | hydrostatic_roe          (folder under solvers/)
+#   solver   roe                            (folder under solvers/)
 #   variant  amr | amr_noreflux | ...       (inputs_<variant>)
 #   exe      path to the HydroEXA binary
 #   np       MPI ranks (default 1)

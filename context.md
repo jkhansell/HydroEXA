@@ -32,7 +32,6 @@ terrain.
 | Step | Change | Test |
 |------|--------|------|
 | CC-1 | η-routing at level creation + solver ghost reconstruction + mask guards | T1a |
-| CC-2 | side-selected HydrostaticRoe flux registers (mirror `Roe.cpp` L420–565) | T1b |
 | CC-3 | time-interp-tolerant `FillCoarsePatchEta/Momentum` | T2 |
 | CC-4 | η-routed `RemakeLevel` | T3 |
 | CC-5 | dry-shoreline battery | T4 |
@@ -71,7 +70,6 @@ SWASHES benchmark: hL=0.005, hR=0.001, x0=5, L=10, flat bed, max_time=30,
 | `roe/single_level` | 0.12% | **6.89e-6** | 3.07e-7 | 7.56e-5 | 1.0e-5 |
 | `roe/amr_noreflux` | 0.31% | 4.40e-5 | 1.35e-6 | 5.26e-5 | 8.9e-6 |
 | `roe/amr_nosubcycle` | 0.08% | 1.45e-5 | 4.69e-7 | 5.31e-5 | 7.5e-6 |
-| `hydrostatic_roe/amr` | 0.09% | 7.37e-5 | 1.43e-5 | **1.07e-15** | **0** |
 
 - **Metric bug found 2026-11-14:** the old `plateau_band()` selected the flat run
   with the highest h = the **left reservoir**. Every pre-r29 "plateau jitter"
@@ -82,8 +80,7 @@ SWASHES benchmark: hL=0.005, hR=0.001, x0=5, L=10, flat bed, max_time=30,
   **subcycling / coarse-level time interpolation dominates (~3×)** → CC-3 is
   the next target after R2-4.
 - Lake: classic Roe ~5e-5 p2p with the surface 0.1% low (4.9947e-3) — not
-  well-balanced; HydrostaticRoe exact (1e-15, offset 0) but **noisiest on the
-  plateau** (the hu sawtooth), so it is not a "clean reference".
+  well-balanced.
 - `noreflux` also has the worst shock position (0.31% vs 0.08%) → reflux is the
   momentum/shock-speed knob; keep it ON.
 - **Score at t=15.** The analytical shock exits at t≈24.9, so later
@@ -99,11 +96,6 @@ SWASHES benchmark: hL=0.005, hR=0.001, x0=5, L=10, flat bed, max_time=30,
   profile itself (default `machines/kabreV100.gpu`), writes
   `outputs/<solver>/<variant>__<tag>/`, and renders **every** plotfile
   (`plt####.old.NNN` rotation files filtered). Each run folder is self-contained.
-- `tests/LakeAtRestHydrostaticRoe/run_t.sh` — T-runner
-  (`<exe> <tag> [np] [reflux] [subcycle] [regrid]`); override `mass_diag_freq`,
-  it is in time units and never fires otherwise. Profiles replace modules.
-- `tests/LakeAtRestHydrostaticRoe/dipole_probe.py` — level-wise max|u|/|η−H|,
-  dry-cell census, 5×5 dumps around the worst cell.
 
 ## Next moves
 
@@ -111,8 +103,7 @@ SWASHES benchmark: hL=0.005, hR=0.001, x0=5, L=10, flat bed, max_time=30,
 2. **R2-4**: delete `AmrMeshState::Eta`, `ComputeEta()` (5 call sites), `ctx.Eta`;
    Roe uses a local η scratch via `ctx.FillPatchEta` (R2-3 pattern). Behavior
    preserving — T1a must stay green. Bundle with **R5 for Roe**: it rebuilds h
-   from η but never rescales momentum (velocity jumps) while HydrostaticRoe
-   preserves velocity.
+   from η but never rescales momentum (velocity jumps).
 3. **CC-3** (time interpolation) — the measured plateau-noise target: move
    `nosubcycle`'s 1.45e-5 toward the 6.9e-6 fixed-grid floor.
 4. Then CC-2 → T1b, CC-4 → T3, CC-5 → T4; plus diagnostics work (per-level
@@ -126,7 +117,6 @@ SWASHES benchmark: hL=0.005, hR=0.001, x0=5, L=10, flat bed, max_time=30,
 | `src/state/AmrMeshState_AMR.cpp` | CC-1 η-routing; `ComputeEta` sites; `RemakeLevel` (CC-4) |
 | `src/state/AmrMeshState_Physics.cpp` | subcycling loop, dt, remaining `ComputeEta` calls (R2-4) |
 | `src/state/AmrMeshState_Utils.cpp` | `GetSolverContext`/`GetEtaData` (R2-4 target), diagnostics |
-| `src/solvers/HydrostaticRoe.cpp` | `Eta_ext` ghost reconstruction; registers ~L562+ = CC-2 target |
 | `src/solvers/Roe.cpp` | `ctx.Eta` consumer (R2-4), side-selected registers L420–565 = CC-2 reference |
 | `include/solvers/SolverContext.H` | `Eta` member to delete (R2-4) |
 | `tpl/amrex/.../AMReX_FillPatchUtil_I.H` | `InterpFromCoarseLevel` (old t=0 defect mechanism) |

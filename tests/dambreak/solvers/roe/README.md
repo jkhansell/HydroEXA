@@ -95,9 +95,6 @@ for.*
   p2p metric could not see.
 - `amr_nosubcycle`: better jitter (1.44e-5 vs 4.44e-5) but its `gain_Linf` is
   0.79 — it improves the plateau by degrading the shock. A trade, not a fix.
-- `hydrostatic_roe/amr` wins L1 (8.94e-6) while being the *roughest* on the
-  plateau, so "plateau smoothness" was never a proxy for accuracy in either
-  direction.
 
 ### Baseline: AMR vs the two uniform yardsticks (tag `n1`)
 
@@ -200,7 +197,6 @@ a lake-at-rest measurement. Both bands are now reported:
 | `single_level` | 0.12% | **6.89e-06** | 3.07e-07 | 7.56e-05 | 1.0e-05 |
 | `amr_noreflux` | 0.31% | 4.40e-05 | 1.35e-06 | 5.26e-05 | 8.9e-06 |
 | `amr_nosubcycle` | 0.08% | 1.45e-05 | 4.69e-07 | 5.31e-05 | 7.5e-06 |
-| `hydrostatic_roe/amr` | 0.09% | **7.37e-05** | **1.43e-05** | **1.07e-15** | **0** |
 
 **What this actually says (supersedes the r27 conclusions):**
 
@@ -212,18 +208,13 @@ a lake-at-rest measurement. Both bands are now reported:
   (~3×)**, making CC-3 (time interpolation) the concrete next target.
 - **Lake at rest:** classic Roe is not well-balanced — ~5e-5 p2p and a surface
   0.1% low (h = 4.9947e-3 vs 5.0000e-3), in the fixed grid and AMR alike.
-  HydrostaticRoe holds it at 1e-15 with zero offset. That is the correct
-  well-balancedness discriminator between the solvers.
-- **HydrostaticRoe is the noisiest on the plateau** (h 7.4e-5, hu 1.4e-5 ≈ 10×
-  classic Roe) — the hu sawtooth visible in its figures. It trades plateau
-  smoothness for exact lake preservation; it is not a "clean reference".
 - `amr_noreflux` remains the worst on shock position (0.31% vs 0.08% for `amr`)
   → reflux is the momentum/shock-speed accuracy knob; keep it ON.
 
 ### dt formula history (2026-11-13/14)
 
 `Roe::compute_dt_Impl` now uses the **unsplit 2D CFL**
-`1/((|u|+c)/dx + (|v|+c)/dy)` — identical to HydrostaticRoe — so the input
+`1/((|u|+c)/dx + (|v|+c)/dy)`, so the input
 `cfl = 0.5` means an actual unsplit CFL of 0.5. The earlier split wavespeed
 form `min(dx/(|u|+c), dy/(|v|+c))` was 2× less restrictive on square cells
 (unsplit CFL = 2·cfl = 1.0). The jitter metric proved insensitive to the

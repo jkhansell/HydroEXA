@@ -18,8 +18,8 @@ namespace PhysConstants {
     /**
      * \brief Gravitational acceleration, m/s^2.
      *
-     * Used by the flux, wave-speed and well-balanced hydrostatic
-     * reconstruction.  Not a tunable: a case that needs a different gravity is
+     * Used by the flux, wave-speed and source-term computations.  Not a tunable:
+     * a case that needs a different gravity is
      * a different physical problem, not a different setting.
      */
     AMREX_GPU_DEVICE constexpr amrex::Real GRAV() { return 9.81; }

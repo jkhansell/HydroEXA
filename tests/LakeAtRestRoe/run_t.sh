@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-# run_t.sh — generic T-battery runner for LakeAtRestHydrostaticRoe
+# run_t.sh — generic T-battery runner for LakeAtRestRoe
 # ============================================================
 # Usage:
 #   bash run_t.sh <exe> <tag> [np] [reflux] [subcycle] [regrid]

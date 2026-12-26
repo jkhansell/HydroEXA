@@ -12,8 +12,8 @@ coupled to sediment transport (Exner equation), built on
 - 2D spatial discretization (`AMReX_SPACEDIM=2`), MPI parallel with optional CUDA/HIP GPU offload.
 - Conserved variables: water depth `h`, x-momentum `hu`, y-momentum `hv`.
 - Terrain: bathymetry `z` plus mask `n` (1 = fluid, -9999.0 = NODATA).
-- Two Riemann solvers are selectable at runtime: `Roe` (classic) and `HydrostaticRoe`
-  (well-balanced / lake-at-rest preserving).
+- Selectable Riemann solver: `Roe` (first-order, with the bed-slope and friction
+  source split into the waves; selected by `HydroEXA.model = "Roe"`).
 - Active development branch: `develop` (see `docs/contributing.md` for the branch model).
 
 ## Build System
@@ -174,8 +174,7 @@ HydroEXACode/
 │   │   ├── HDF5PlotFile.cpp      # multi-level MultiFab → HDF5 plotfile
 │   │   └── NativePlotFile.cpp    # multi-level MultiFab → AMReX native plotfile
 │   ├── solvers/
-│   │   ├── Roe.cpp               # classic Roe fluxes, dt, tagging
-│   │   └── HydrostaticRoe.cpp    # hydrostatic-reconstruction (well-balanced) Roe
+│   │   └── Roe.cpp               # classic Roe fluxes, dt, tagging
 │   ├── state/
 │   │   ├── AmrMeshState_Init.cpp     # ctor, Initialize(), terrain + solver setup
 │   │   ├── AmrMeshState_AMR.cpp      # AmrCore overrides, ErrorEst, PostProcessBaseGrids
@@ -189,11 +188,11 @@ HydroEXACode/
 │   │                             # HDF5PlotFile.H, NativePlotFile.H, IOHandler.H
 │   ├── solvers/
 │   │   ├── BaseSolver.H          # CRTP interface: compute_fluxes, compute_dt, tag_cells
-│   │   ├── SolverVariant.H       # std::variant<monostate, Roe, HydrostaticRoe> dispatch
+│   │   ├── SolverVariant.H       # std::variant<monostate, Roe> dispatch
 │   │   ├── SolverContext.H       # MultiFabs, BCs, flux registers passed to solvers
-│   │   ├── Roe.H, HydrostaticRoe.H
+│   │   ├── Roe.H
 │   │   ├── RoeExnerACM.H, RoeExnerFCM.H   # header-only, see Known Gaps
-│   │   └── kernels/              # device-side: Roe.H, HydrostaticRoe.H
+│   │   └── kernels/              # device-side: Roe.H
 │   ├── state/AmrMeshState.H      # AmrCore subclass owning state, terrain, solver, BCs
 │   └── utils/                    # Params.H, Constants.H, Logging.H,
 │                                 # MaskedAverageDown.H, FillPatchUtils.H
@@ -204,11 +203,11 @@ HydroEXACode/
 ├── scripts/                      # with-machine, build_HydroEXA.sh (legacy), lib.sh, visualize.py
 ├── tests/                        # dambreak (E2E battery), dambreakNoAMR (legacy),
 │                                 # dambreakcircle, LakeAtRestRoe,
-│                                 # LakeAtRestHydrostaticRoe, LakeAtRestAugmentedRoe (stale)
+│                                 # LakeAtRestAugmentedRoe (stale)
 ├── PyHydroEXA/                   # Python companion package (uv workspace member)
 ├── docs/building.md              # build reference: presets, artifacts, troubleshooting
 ├── docs/PIPELINE.md              # full simulation pipeline reference
-├── plans/                        # design notes (HydrostaticRoe, pyhydroexa plans)
+├── plans/                        # design notes (pyhydroexa plans)
 ├── tpl/                          # amrex + hdf5 third-party sources/installs
 ├── CMakeLists.txt, pyproject.toml, uv.lock
 └── CHANGELOG.md, README.md, LICENSE
@@ -218,7 +217,7 @@ HydroEXACode/
 
 - **CRTP solver interface** — `BaseSolver<Derived>`; concrete solvers implement
   `compute_fluxes_Impl`, `compute_dt_Impl`, `compute_dt_level`, `tag_cells_Impl`.
-- **Variant dispatch** — `SolverVariant` wraps `std::variant<std::monostate, Roe, HydrostaticRoe>`;
+- **Variant dispatch** — `SolverVariant` wraps `std::variant<std::monostate, Roe>`;
   the solver is chosen from input parameters, then `std::visit` routes every call.
 - **Two-phase initialization** — constructor parses inputs (`ReadParameters`), `Initialize()`
   builds mesh state and the solver variant (avoids virtual calls in constructors).
@@ -255,11 +254,10 @@ Run from the test directory (input paths are relative). Test cases:
 
 | Directory | Purpose |
 |-----------|---------|
-| `tests/dambreak/` | **E2E dam-break battery (SWASHES benchmark)**: shared `RectangularDambreak.h5` + analysis scripts at the parent; `solvers/{roe,hydrostatic_roe}/` hold input variants (`amr`, `amr_noreflux`, `amr_nosubcycle`, `amr_fastregrid`, `amr_buf`, `single_level`, `single_level_fine`) + per-solver test docs; all artifacts in `outputs/<solver>/`. Runner: `bash run.sh <solver> <variant> <exe> [np] [tag]` (`HYDROEXA_SKIP_PLOTS=1` = solve only, for bisects). Intended for CI/CD. Accuracy is scored as length-weighted L1/L2/Linf against the exact solution and against both uniform yardsticks (`single_level_fine` = level-1 dx = stable, `single_level` = level-0 dx = base); `metrics_table.py` emits the CSV scoreboard. The `regrid_int=5` variant reaches parity with the uniform fine run, which pins the AMR accuracy deficit on regrid cadence rather than the flux or the coupling. |
+| `tests/dambreak/` | **E2E dam-break battery (SWASHES benchmark)**: shared `RectangularDambreak.h5` + analysis scripts at the parent; `solvers/roe/` holds input variants (`amr`, `amr_noreflux`, `amr_nosubcycle`, `amr_fastregrid`, `amr_buf`, `single_level`, `single_level_fine`) + per-solver test docs; all artifacts in `outputs/<solver>/`. Runner: `bash run.sh <solver> <variant> <exe> [np] [tag]` (`HYDROEXA_SKIP_PLOTS=1` = solve only, for bisects). Intended for CI/CD. Accuracy is scored as length-weighted L1/L2/Linf against the exact solution and against both uniform yardsticks (`single_level_fine` = level-1 dx = stable, `single_level` = level-0 dx = base); `metrics_table.py` emits the CSV scoreboard. The `regrid_int=5` variant reaches parity with the uniform fine run, which pins the AMR accuracy deficit on regrid cadence rather than the flux or the coupling. |
 | `tests/dambreakNoAMR` | legacy dam break on a **different domain** (51.2×1.6) — not a control for `tests/dambreak/`; the fixed-grid reference there is `solvers/roe/inputs_single_level` |
 | `tests/dambreakcircle` | circular dam break, includes DEM/TIFF → HDF5 tooling |
 | `tests/LakeAtRestAugmentedRoe` | stale dir — its `inputs` is a dam-break config (`model="Roe"`); pending rename/removal |
-| `tests/LakeAtRestHydrostaticRoe` | lake-at-rest preservation, hydrostatic Roe |
 
 Generate test input: `uv run python tests/make_test_h5.py` (per test directory).
 Analysis/plot scripts sit beside each `inputs` file (`plot_output.py`, `analyze.py`,

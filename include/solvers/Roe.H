@@ -33,9 +33,8 @@
  * source halves have to travel with the wave that carries them.
  *
  * The practical consequence is that the scheme is exact for a lake at rest only
- * to the extent the source decomposition is: ``HydrostaticRoe`` is the variant
- * that gets that property by construction.  Compare the two when a test fails
- * on a sloping bed.
+ * to the extent the source decomposition is, so a test that fails on a sloping
+ * bed should be checked against that decomposition first.
  */
 struct Roe : public BaseSolver<Roe> {
 
