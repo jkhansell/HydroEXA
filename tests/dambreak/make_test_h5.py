@@ -11,11 +11,13 @@ parser.add_argument("--hl", type=float, default=0.005, help="Upstream water dept
 parser.add_argument("--hr", type=float, default=0.001, help="Downstream water depth")
 parser.add_argument("--x0", type=float, default=5.0, help="Initial dam location")
 parser.add_argument("--L", type=float, default=10.0, help="Domain extent in x")
-parser.add_argument("--width", type=float, default=0.5, help="Domain extent in y")
-parser.add_argument("--nx", type=int, default=256, help="Requested Level-0 cells in x")
-parser.add_argument("--ny", type=int, default=16, help="Requested Level-0 cells in y")
-parser.add_argument("--blocking-factor", type=int, default=16)
-parser.add_argument("--terrain-ref-lev", type=int, default=2)
+parser.add_argument("--width", type=float, default=1.25, help="Domain extent in y")
+parser.add_argument("--nx", type=int, default=512, help="Requested Level-0 cells in x")
+parser.add_argument("--ny", type=int, default=64, help="Requested Level-0 cells in y")
+parser.add_argument("--blocking-factor", type=int, default=32,
+                    help="amr.blocking_factor of the input variants (L0 dims are rounded up to it)")
+parser.add_argument("--terrain-ref-lev", type=int, default=1,
+                    help="amr.terrain_ref_lev of the input variants (HDF5 = L0 * 2**lev)")
 parser.add_argument("-o", "--output", default="RectangularDambreak.h5")
 args = parser.parse_args()
 
@@ -37,6 +39,12 @@ aspect_ratio = args.L / args.width
 adj_ny = int(np.round(adj_nx / aspect_ratio / args.blocking_factor) * args.blocking_factor)
 if adj_ny < args.blocking_factor:
     adj_ny = args.blocking_factor
+
+# HydroEXA asserts level-0 nx, ny % amr.blocking_factor == 0 and derives the
+# level-0 grid as HDF5 / 2**amr.terrain_ref_lev, so the HDF5 grid must be a
+# multiple of blocking_factor * 2**terrain_ref_lev. Rounding above guarantees it.
+assert adj_nx % args.blocking_factor == 0
+assert adj_ny % args.blocking_factor == 0
 
 # HDF5 dimensions derived from adjusted Level-0.
 hdf5_nx = adj_nx * scale
@@ -82,6 +90,10 @@ print(f"Dam Location       : x = {args.x0:.6f} m")
 print(f"Water Depth        : Left={args.hl:.6f} m | Right={args.hr:.6f} m")
 print(f"Total Volume       : {total_volume:.6f} m^3")
 print(f"Blocking Factor    : {args.blocking_factor}")
+print(f"Terrain Ref Level  : {args.terrain_ref_lev}")
+print(f"Required HDF5 mult : {args.blocking_factor * scale}")
+print(f"Blocking Check     : L0 {adj_nx}%{args.blocking_factor}=0, "
+      f"L0 {adj_ny}%{args.blocking_factor}=0 -> OK")
 print("Geometry Status    : VALID")
 print("=" * 60)
 

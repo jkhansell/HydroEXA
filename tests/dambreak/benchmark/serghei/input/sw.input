@@ -1,0 +1,9 @@
+// Shallow water specific parameters for the dambreak benchmark
+// Matches HydroEXA dambreak configuration
+
+initialMode : netcdf   // Read initial conditions from NetCDF input file
+// The NetCDF file contains: h (water depth), u (x-velocity), v (y-velocity), z (bathymetry)
+
+friction : none        // No friction - matches HydroEXA (no Exner/roughness)
+roughness : 0.00       // Roughness coefficient value
+dryDepth : 0.0         // Depth below which velocity is set to zero
