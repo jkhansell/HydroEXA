@@ -54,6 +54,7 @@ struct IOParameters
     std::string chk_type{"native"};           ///< Checkpoint format: ``native`` or ``hdf5``.
     std::string plot_file{"plt"};             ///< Plotfile prefix.
     std::string plot_type{"native"};          ///< Plotfile format: ``native`` or ``hdf5``.
+    std::string plot_compression{"None@0"};   ///< HDF5 filter: ``None@0`` or ``ZLIB@1``..``ZLIB@9``; ignored for native.
     std::string chk_file{"chk"};              ///< Checkpoint prefix.
     std::string input_file{"input.h5"};       ///< HDF5 file holding terrain and initial fields.
     std::string restart_chkfile{"restart"};   ///< Checkpoint to restart from; empty means cold start.

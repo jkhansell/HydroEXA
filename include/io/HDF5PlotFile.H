@@ -54,7 +54,10 @@
  * \param geom         Per-level geometry.
  * \param ref_ratio    Per-level refinement ratios.
  * \param finest_level Deepest level that may be written.
- * \param compression  HDF5 filter, e.g. ``gzip``; empty means uncompressed.
+ * \param compression  HDF5 filter descriptor. ``None@0`` (default) or
+ *                     ``ZLIB@1``..``ZLIB@9``. Empty is normalized to ``None@0``.
+ *                     ZFP/SZ are rejected at parse time because this AMReX build
+ *                     has them disabled.
  */
 void WriteHDF5Plotfile(
     const std::string& prefix,
@@ -65,6 +68,6 @@ void WriteHDF5Plotfile(
     const amrex::Vector<amrex::Geometry>& geom,
     const amrex::Vector<amrex::IntVect>& ref_ratio,
     int finest_level,
-    const std::string& compression = "");
+    const std::string& compression = "None@0");
 
 #endif // HDF5_PLOTFILE_H

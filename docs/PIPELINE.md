@@ -380,11 +380,32 @@ Called at intervals specified by `mass_diag_freq` (if > 0).
 
 ## 12. Output
 
-### Plotfiles (AMReX format)
+### Plotfiles (native or HDF5)
 **File:** `src/state/AmrMeshState_Utils.cpp` → `WritePlotfile()`
-**Delegates to:** `IO->WritePlotfile()`
+**Delegates to:** `IO->WritePlotfile()`, which dispatches on `io.plot_type`
 
-Writes `U_new` and `DynamicTerrain` per level. State variables: `h_fluid`, `hu_momentum`, `hv_momentum`. Terrain: bathymetry + mask.
+Writes `U_new` and `DynamicTerrain` per level. Components: `h_fluid`,
+`hu_momentum`, `hv_momentum`, `z_bathymetry`, then `extra_comp_N` for the
+terrain's remaining components.
+
+| Key | Values | Default |
+|---|---|---|
+| `io.plot_type` | `native`, `hdf5` | `native` |
+| `io.plot_compression` | `None@0`, `ZLIB@1`…`ZLIB@9` | `None@0` (HDF5 only) |
+
+- **native** — directory per step (`plt00010/`) with an ASCII `Header` and
+  `Level_n/Cell_*` VisMF data. Read by `yt`, PyHydroEXA, and the usual AMReX
+  tooling.
+- **hdf5** — **one file per step** (`plt00010.h5`), Chombo/`VanillaHDF5` schema:
+  root attributes (`time`, `num_levels`, `component_N`, …) plus
+  `level_n/{boxes, data:offsets=0, data:datatype=0}`. Data is box-major and
+  component-interleaved, so readers must use `boxes` and the offsets. Read by
+  the Chombo reader in ParaView/VisIt. ZLIB is lossless; `ZFP`/`SZ` are not
+  built into this AMReX (`AMReX_HDF5_ZFP=OFF`).
+
+Both formats create the directory part of `io.plot_file` if it is missing.
+`io.async_io` applies to native output only — with `hdf5` it logs a warning and
+the write is synchronous.
 
 ### Checkpoints
 **File:** `src/io/Checkpointer.cpp` → `Checkpointer::Write()`
