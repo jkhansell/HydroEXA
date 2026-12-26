@@ -1,0 +1,147 @@
+#!/bin/bash
+# =============================================================================
+# HydroEXA circular dam break — self-contained JUBE memory job
+# =============================================================================
+# Generated from run_Memory.slurm.in by jobsubs.yaml; do not edit the
+# generated file.  Placeholders (#...#) are filled in by the substituteset.
+#
+# The job:
+#   1. resolves the requested grid N for the hydroexa case data
+#   2. samples nvidia-smi memory.used every 50 ms while the solver runs
+#   3. runs hydroexa/run.sh with AMREX_THE_ARENA_INIT_SIZE=0
+#   4. copies the solver log + status + memory metrics back to the JUBE
+#      work directory for the analyser
+# =============================================================================
+#SBATCH --job-name=#JOB_NAME#
+#SBATCH --partition=#PARTITION#
+#ACCOUNT_LINE#
+#RES_LINE#
+#SBATCH --exclusive
+#SBATCH --nodes=#NODES#
+#SBATCH --ntasks-per-node=#NTASKS_PER_NODE#
+#SBATCH --time=#WALLTIME#
+#SBATCH --output=#OUT_FILEPATH#
+#SBATCH --error=#ERROR_FILEPATH#
+
+set -u
+
+SUBMIT_DIR="${SLURM_SUBMIT_DIR:-$PWD}"
+
+REPO="#REPO#"
+TEST_DIR="${REPO}/tests/dambreakcircle/memory/hydroexa"
+
+CASE="#CASE#"
+SOLVER="#SOLVER#"
+GRID=#GRID#
+NP=#NP#
+MACHINE="#MACHINE#"
+EXE="#EXE#"
+ARENA_INIT_SIZE="${AMREX_THE_ARENA_INIT_SIZE:-0}"
+TAG="jube_mem_${GRID}_${SLURM_JOB_ID:-$$}"
+
+PEAK=0
+ARENA=0
+REGRIDS=0
+
+write_metrics() {
+    {
+        echo "peak_gpu_mib : ${PEAK}"
+        echo "arena_used_mb : ${ARENA}"
+        echo "regrids : ${REGRIDS}"
+    } > "${SUBMIT_DIR}/memory.txt"
+}
+
+fail() {
+    echo "jube memory/${CASE} N=${GRID}: $*" >&2
+    write_metrics
+    echo failed > "${SUBMIT_DIR}/status.txt"
+    exit 1
+}
+
+# binaries may be given absolute or relative to the repository root
+case "${EXE}" in
+    /*) ;;
+    *)  EXE="${REPO}/${EXE}" ;;
+esac
+
+command -v nvidia-smi >/dev/null 2>&1 || fail "nvidia-smi not found"
+
+# run.sh generates the HDF5 input with `uv run python3` when missing; make
+# sure uv is on PATH in a non-interactive batch shell too.
+if ! command -v uv >/dev/null 2>&1; then
+    for _c in "${HOME}/.local/bin/uv" "${HOME}/.cargo/bin/uv" \
+              /usr/local/bin/uv /data/jovillalobos/uv/uv; do
+        if [ -x "${_c}" ]; then
+            PATH="$(dirname "${_c}"):${PATH}"
+            export PATH
+            break
+        fi
+    done
+fi
+
+export REPO MACHINE EXE
+export AMREX_THE_ARENA_INIT_SIZE="${ARENA_INIT_SIZE}"
+export OMP_NUM_THREADS=1
+
+# -----------------------------------------------------------------------------
+# Sample nvidia-smi memory.used every 50 ms while the solver runs
+# -----------------------------------------------------------------------------
+MEMFILE="${SUBMIT_DIR}/memory_samples.txt"
+STOPFILE="${SUBMIT_DIR}/.stop_memory_sampler"
+rm -f "${MEMFILE}" "${STOPFILE}"
+
+sample_gpu_memory() {
+    local memfile=$1 stopfile=$2
+    while [ ! -e "${stopfile}" ]; do
+        nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits \
+            >> "${memfile}" 2>/dev/null || true
+        sleep 0.05
+    done
+}
+
+echo "=== JUBE memory job ${TAG}: ${SOLVER}/${CASE} N=${GRID} np=${NP} on $(hostname)"
+echo "=== machine:   ${MACHINE}"
+echo "=== exe:       ${EXE}"
+echo "=== arena_init_size=${ARENA_INIT_SIZE} (0 disables the default 3/4-GPU reservation)"
+
+sample_gpu_memory "${MEMFILE}" "${STOPFILE}" &
+SAMPLER_PID=$!
+sleep 0.1
+
+RUN_OUT="${SUBMIT_DIR}/run.out"
+STATUS=0
+bash "${TEST_DIR}/run.sh" "${CASE}" "${NP}" "${TAG}" "${GRID}" \
+    > "${RUN_OUT}" 2>&1 || STATUS=$?
+
+touch "${STOPFILE}"
+wait "${SAMPLER_PID}" 2>/dev/null || true
+rm -f "${STOPFILE}"
+
+PEAK=$(sort -n "${MEMFILE}" 2>/dev/null | tail -n 1)
+[ -n "${PEAK}" ] || PEAK=0
+
+RUNDIR="${TEST_DIR}/outputs/${CASE}__${TAG}"
+LOG="${RUNDIR}/log.txt"
+
+if [ -f "${LOG}" ]; then
+    cp "${LOG}" "${SUBMIT_DIR}/log.txt"
+    ARENA=$(sed -n 's/.*Arena] max space (MB) used.*\[\([0-9]*\) .*/\1/p' "${LOG}" | head -n 1)
+    [ -n "${ARENA}" ] || ARENA=0
+    REGRIDS=$(grep -c 'distribution map on level' "${LOG}" 2>/dev/null || true)
+    [ -n "${REGRIDS}" ] || REGRIDS=0
+fi
+
+write_metrics
+
+if [ "${STATUS}" -eq 0 ] && grep -q "Simulation complete" "${LOG}" 2>/dev/null; then
+    echo success > "${SUBMIT_DIR}/status.txt"
+else
+    echo failed > "${SUBMIT_DIR}/status.txt"
+fi
+
+echo "=== memory N=${GRID}: rc=${STATUS} peak=${PEAK} MiB arena=${ARENA} MB regrids=${REGRIDS}"
+if [ -f "${LOG}" ]; then
+    grep -E 'Total Time:|Simulation complete|Arena\] max space \(MB\) used' "${LOG}" | tail -n 3 || true
+fi
+echo "=== artifacts: ${RUNDIR}/"
+exit "${STATUS}"

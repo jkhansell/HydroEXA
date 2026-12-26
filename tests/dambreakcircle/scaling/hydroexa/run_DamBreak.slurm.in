@@ -1,0 +1,151 @@
+#!/bin/bash
+# =============================================================================
+# HydroEXA circular dam break — self-contained JUBE job script
+# =============================================================================
+# Generated from run_DamBreak.slurm.in by jobsubs.yaml; do not edit the
+# generated file. Placeholders (#...#) are filled in by the substituteset.
+#
+# The job is self-contained:
+#   1. load the machine profile (modules, MPI, CUDA, HDF5)
+#   2. resolve inputs_<case> and read its grid settings
+#   3. generate CircularDambreak_<grid>.h5 if it is missing
+#   4. rewrite io.plot_file into the run directory and launch the solver
+#   5. hand log.txt + status.txt back to the JUBE work directory
+# so that "jube result" can analyse the run after the fact.
+# =============================================================================
+#SBATCH --job-name=#JOB_NAME#
+#SBATCH --partition=#PARTITION#
+#ACCOUNT_LINE#
+#RES_LINE#
+#SBATCH --nodes=#NODES#
+#SBATCH --ntasks-per-node=#NTASKS_PER_NODE#
+#SBATCH --time=#WALLTIME#
+#SBATCH --output=#OUT_FILEPATH#
+#SBATCH --error=#ERROR_FILEPATH#
+
+set -u
+
+# JUBE submits from the step work directory; without a scheduler (submit_cmd:
+# bash) SLURM_SUBMIT_DIR is unset and the current directory is used.
+SUBMIT_DIR="${SLURM_SUBMIT_DIR:-$PWD}"
+
+REPO="#REPO#"
+TEST_DIR="${REPO}/tests/dambreakcircle/scaling/hydroexa"
+
+CASE="#CASE#"
+SOLVER="#SOLVER#"
+GRID=#GRID#
+NP=#NP#
+MACHINE="#MACHINE#"
+EXE="#EXE#"
+TAG="jube_${SLURM_JOB_ID:-$$}"
+
+# -----------------------------------------------------------------------------
+# Helpers
+# -----------------------------------------------------------------------------
+fail() {
+    echo "jube/${CASE}: $*" >&2
+    echo failed > "${SUBMIT_DIR}/status.txt"
+    exit 1
+}
+
+# binaries may be given absolute or relative to the repository root
+case "${EXE}" in
+    /*) ;;
+    *)  EXE="${REPO}/${EXE}" ;;
+esac
+
+# A batch shell is non-interactive, so Lmod may not be initialised yet.
+if ! type module >/dev/null 2>&1; then
+    for _init in /etc/profile.d/modules.sh /etc/profile.d/lmod.sh \
+                 /usr/share/lmod/lmod/init/bash /usr/share/Modules/init/bash; do
+        if [ -r "${_init}" ]; then
+            # shellcheck disable=SC1090
+            . "${_init}"
+            break
+        fi
+    done
+fi
+
+cd "${TEST_DIR}" || fail "cannot cd to ${TEST_DIR}"
+
+PROFILE="${REPO}/machines/${MACHINE}"
+[ -f "${PROFILE}" ] || fail "machine profile not found: ${PROFILE}"
+# shellcheck disable=SC1090
+. "${PROFILE}" || fail "failed to source ${PROFILE}"
+
+[ -x "${EXE}" ] || fail "executable not found: ${EXE}"
+
+# -----------------------------------------------------------------------------
+# Resolve the input file and the grid it expects
+# -----------------------------------------------------------------------------
+CFG="inputs_${CASE}"
+[ -f "${CFG}" ] || fail "input config not found: ${CFG}"
+
+BF=$(sed -n 's/^amr\.blocking_factor[[:space:]]*=[[:space:]]*\([0-9]\{1,\}\).*/\1/p' "${CFG}" | head -n1)
+RL=$(sed -n 's/^amr\.terrain_ref_lev[[:space:]]*=[[:space:]]*\([0-9]\{1,\}\).*/\1/p' "${CFG}" | head -n1)
+H5_CFG=$(sed -n 's/^io\.input_file[[:space:]]*=[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}.*/\1/p' "${CFG}" | head -n1)
+[ -n "${BF}" ] && [ -n "${RL}" ] && [ -n "${H5_CFG}" ] || \
+    fail "cannot read amr.blocking_factor / amr.terrain_ref_lev / io.input_file from ${CFG}"
+
+H5="inputs/CircularDambreak_${GRID}.h5"
+[ "${H5_CFG}" = "${H5}" ] || \
+    fail "${CFG} expects ${H5_CFG} but the case name produces ${H5}"
+
+# -----------------------------------------------------------------------------
+# Generate the HDF5 terrain once, atomically, so parallel jobs cannot race
+# -----------------------------------------------------------------------------
+mkdir -p inputs || fail "cannot create inputs"
+if [ ! -f "${H5}" ]; then
+    echo "=== input:     generating ${H5} (blocking_factor=${BF}, terrain_ref_lev=${RL})"
+    UV_BIN=$(command -v uv 2>/dev/null || true)
+    if [ -z "${UV_BIN}" ]; then
+        for _c in "${HOME}/.local/bin/uv" "${HOME}/.cargo/bin/uv" /usr/local/bin/uv; do
+            [ -x "${_c}" ] && UV_BIN="${_c}" && break
+        done
+    fi
+    [ -n "${UV_BIN}" ] || fail "uv not found (needed to generate ${H5})"
+    TMP_H5="inputs/.CircularDambreak_${GRID}.h5.tmp.${SLURM_JOB_ID:-$$}"
+    "${UV_BIN}" run python3 make_test_h5.py -o "${TMP_H5}" --nx "${GRID}" \
+        --blocking-factor "${BF}" --terrain-ref-lev "${RL}" || \
+        { rm -f "${TMP_H5}"; fail "make_test_h5.py failed"; }
+    mv -f "${TMP_H5}" "${H5}" || fail "cannot install ${H5}"
+else
+    echo "=== input:     using existing ${H5}"
+fi
+
+# -----------------------------------------------------------------------------
+# Run
+# -----------------------------------------------------------------------------
+RUNDIR="outputs/${CASE}__${TAG}"
+mkdir -p "${RUNDIR}" || fail "cannot create ${RUNDIR}"
+
+# keep the exact resolved input that produced these outputs
+sed -e "s#^io.plot_file.*#io.plot_file = \"${RUNDIR}/plt\"#" "${CFG}" > "${RUNDIR}/inputs" || \
+    fail "cannot write ${RUNDIR}/inputs"
+
+export OMP_NUM_THREADS=#OMP_THREADS#
+
+echo "=== JUBE job ${TAG}: ${SOLVER}/${CASE} np=${NP} on $(hostname)"
+echo "=== machine:   ${MACHINE}"
+echo "=== exe:       ${EXE}"
+echo "=== artifacts: ${RUNDIR}/"
+
+# shellcheck disable=SC2086
+mpirun -np "${NP}" "${EXE}" "${RUNDIR}/inputs" 2>&1 | tee "${RUNDIR}/log.txt"
+STATUS=${PIPESTATUS[0]}
+
+# -----------------------------------------------------------------------------
+# Hand the log and a pass/fail marker to the JUBE analyser
+# -----------------------------------------------------------------------------
+if [ -f "${RUNDIR}/log.txt" ]; then
+    cp "${RUNDIR}/log.txt" "${SUBMIT_DIR}/log.txt"
+fi
+if [ "${STATUS}" -eq 0 ] && grep -q "Simulation complete" "${RUNDIR}/log.txt" 2>/dev/null; then
+    echo success > "${SUBMIT_DIR}/status.txt"
+else
+    echo failed > "${SUBMIT_DIR}/status.txt"
+fi
+
+echo "=== ${CASE} (${MACHINE}, np=${NP}) exit status: ${STATUS}"
+exit "${STATUS}"
