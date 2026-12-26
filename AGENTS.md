@@ -201,9 +201,7 @@ HydroEXACode/
 ├── cmake/presets/                # backend/card/precision/buildtype fragments + leaves
 ├── machines/                     # toolchain-only profiles (7)
 ├── scripts/                      # with-machine, build_HydroEXA.sh (legacy), lib.sh, visualize.py
-├── tests/                        # dambreak (E2E battery), dambreakNoAMR (legacy),
-│                                 # dambreakcircle, LakeAtRestRoe,
-│                                 # LakeAtRestAugmentedRoe (stale)
+├── tests/                        # dambreak (E2E battery), dambreakcircle, LakeAtRestRoe
 ├── PyHydroEXA/                   # Python companion package (uv workspace member)
 ├── docs/building.md              # build reference: presets, artifacts, troubleshooting
 ├── docs/PIPELINE.md              # full simulation pipeline reference
@@ -255,9 +253,7 @@ Run from the test directory (input paths are relative). Test cases:
 | Directory | Purpose |
 |-----------|---------|
 | `tests/dambreak/` | **E2E dam-break battery (SWASHES benchmark)**: shared `RectangularDambreak.h5` + analysis scripts at the parent; `solvers/roe/` holds input variants (`amr`, `amr_noreflux`, `amr_nosubcycle`, `amr_fastregrid`, `amr_buf`, `single_level`, `single_level_fine`) + per-solver test docs; all artifacts in `outputs/<solver>/`. Runner: `bash run.sh <solver> <variant> <exe> [np] [tag]` (`HYDROEXA_SKIP_PLOTS=1` = solve only, for bisects). Intended for CI/CD. Accuracy is scored as length-weighted L1/L2/Linf against the exact solution and against both uniform yardsticks (`single_level_fine` = level-1 dx = stable, `single_level` = level-0 dx = base); `metrics_table.py` emits the CSV scoreboard. The `regrid_int=5` variant reaches parity with the uniform fine run, which pins the AMR accuracy deficit on regrid cadence rather than the flux or the coupling. |
-| `tests/dambreakNoAMR` | legacy dam break on a **different domain** (51.2×1.6) — not a control for `tests/dambreak/`; the fixed-grid reference there is `solvers/roe/inputs_single_level` |
 | `tests/dambreakcircle` | circular dam break, includes DEM/TIFF → HDF5 tooling |
-| `tests/LakeAtRestAugmentedRoe` | stale dir — its `inputs` is a dam-break config (`model="Roe"`); pending rename/removal |
 
 Generate test input: `uv run python tests/make_test_h5.py` (per test directory).
 Analysis/plot scripts sit beside each `inputs` file (`plot_output.py`, `analyze.py`,
