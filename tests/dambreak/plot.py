@@ -39,8 +39,9 @@ from matplotlib.patches import Rectangle
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from analyze import (find_variable, get_domain_bounds, get_level_info,
                      build_amr_composite, composite_profile, plot_level_strip,
-                     all_metrics, metrics_summary, exact_profile, plateau_band,
-                     norms, default_references, load_reference, grid_boxes)
+                     all_metrics, metrics_summary, exact_profile,
+                     diagnostic_band, is_dry_bed, norms, default_references,
+                     load_reference, grid_boxes)
 
 FIGSIZE = (15, 17)
 # High by default: the plateau error is ~1% of the depth range, so the
@@ -103,7 +104,8 @@ def render_single_frame(ds, outname, metrics_text=None,
     has_ref = bool(refs)
 
     dh = hl - hr
-    band = plateau_band(sim_time, L, hl, hr, x0)
+    dry = is_dry_bed(hr)
+    band = diagnostic_band(sim_time, L, hl, hr, x0)
 
     fig = plt.figure(figsize=FIGSIZE, dpi=dpi)
     gs = gridspec.GridSpec(6, 1,
@@ -227,14 +229,18 @@ def render_single_frame(ds, outname, metrics_text=None,
             # shock spike shares the axes with the O(1e-6) shelf structure:
             # a linear y-axis would flatten exactly the detail we zoomed in for.
             ax4b.set_yscale("symlog", linthresh=1e-4 * dh)
-            ax4b.set_title("Shelf → shock elbow (symlog)", fontsize=10)
+            ax4b.set_title(
+                "Rarefaction fan → front (symlog)" if dry
+                else "Shelf → shock elbow (symlog)", fontsize=10)
             ax4b.legend(loc="lower right", fontsize=7)
             ax4b.grid(True, alpha=0.25, which="both")
         else:
             ax4b.text(0.5, 0.5, "band too short", transform=ax4b.transAxes,
                       ha="center", va="center", fontsize=9, color="0.45")
     else:
-        ax4b.text(0.5, 0.5, "no intermediate plateau at this time",
+        ax4b.text(0.5, 0.5,
+                  "no rarefaction fan at this time" if dry
+                  else "no intermediate plateau at this time",
                   transform=ax4b.transAxes, ha="center", va="center",
                   fontsize=9, color="0.45")
     ax4b.set_xlabel("x [m]")

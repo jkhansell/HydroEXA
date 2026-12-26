@@ -14,6 +14,10 @@ as opposed to unit-level checks.
 > tight acceptance criteria are the highest-value automation target; kernel
 > unit tests can be evaluated later once the E2E battery is stable.
 
+> **Test directory split:** the self-contained wet and dry dam-break
+> batteries now live in `tests/dambreak_wet/` and `tests/dambreak_dry/`.
+> This directory keeps the original shared/original cases and scripts.
+
 ## The analytical benchmark (SWASHES)
 
 The reference solution is the **exact self-similar Riemann solution** of the

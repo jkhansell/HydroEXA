@@ -6,20 +6,33 @@ The test suite is split into two layers:
 
 | Layer | Location | Purpose |
 |-------|----------|---------|
-| **E2E solver battery** | `tests/dambreak/` | AMR correctness, flux accuracy, conservation — the CI-critical path |
+| **E2E wet dam-break battery** | `tests/dambreak_wet/` | Wet-bed AMR correctness, flux accuracy, conservation — the CI-critical path |
+| **E2E dry dam-break battery** | `tests/dambreak_dry/` | Dry-bed Ritter rarefaction/wetting front, wet/dry treatment, non-negativity |
+| **Shared/original dam-break cases** | `tests/dambreak/` | Original SWASHES battery + shared analysis scripts (split kept for reference) |
 | **Benchmark cases** | `tests/dambreakcircle/`, `tests/LakeAtRestHydrostaticRoe/` | Large-scale validation, well-balancedness checks |
 | **Python companion** | `PyHydroEXA/tests/` | Unit tests for the io/analysis/plotting package (pytest) |
 
 ---
 
-## 1. E2E Dam-Break Battery (`tests/dambreak/`)
+## 1. E2E Dam-Break Batteries (`tests/dambreak_wet/`, `tests/dambreak_dry/`)
 
-The primary solver regression suite. Validates that AMR machinery (reflux, subcycling, regridding, ghost fill) stays correct when a shock crosses coarse-fine boundaries.
+The original `tests/dambreak/` battery has been split into self-contained wet
+and dry directories (own runner, scripts, inputs, outputs):
+`tests/dambreak_wet/` keeps the wet SWASHES benchmark and all wet AMR variants;
+`tests/dambreak_dry/` runs the dry-bed Ritter benchmark (`h_R = 0`, `T = 6 s`);
+`tests/dambreak/` remains as the shared/original reference case.  The wet and
+dry directories share the same analysis/plot scripts — the dry analytical
+solution is selected by `--hr 0.0` and produces the same 6-panel figure layout
+with front position and rarefaction-fan diagnostics in place of shock/plateau.
 
-### Structure
+The wet primary suite validates that AMR machinery (reflux, subcycling,
+regridding, ghost fill) stays correct when a shock crosses coarse-fine
+boundaries.
+
+### Structure (wet; dry mirrors it)
 
 ```
-tests/dambreak/
+tests/dambreak_wet/
 ├── run.sh                      # Generic runner: bash run.sh <solver> <variant> <exe> [np] [tag] [machine]
 ├── analysis.py                 # Metrics + figure in one shot (calls analyze.py + plot.py)
 ├── analyze.py                  # Core metrics: L1/L2/Linf, shock position, plateau/lake diagnostics
@@ -46,7 +59,7 @@ tests/dambreak/
 ### Running a test
 
 ```bash
-cd tests/dambreak/
+cd tests/dambreak_wet/
 
 # Full run with auto-analysis (plots, metrics)
 bash run.sh roe amr ../../install/kabreV100-gpu-double/bin/HydroEXA 1 n1 kabreV100.gpu
@@ -60,6 +73,23 @@ bash run.sh roe single_level ../../install/kabreV1200-gpu-doub/bin/HydroEXA np=1
 # Hydrostatic Roe (well-balanced, for lake-at-rest-like conditions)
 bash run.sh hydrostatic_roe amr ../../install/kabre/gpu-double/bin/HydroEXA 1 n1 kabreV100.gpu
 ```
+
+### Dry-bed Ritter battery (`tests/dambreak_dry/`)
+
+```bash
+cd tests/dambreak_dry/
+uv run python make_test_h5.py --hl 0.005 --hr 0.0 --x0 5 --L 10 \
+    -o RectangularDambreakDry.h5
+bash run.sh roe single_level ../../install/kabreV100-gpu-double/bin/HydroEXA 1 tag kabreV100.gpu
+```
+
+The analytical branch is the SWASHES dry Ritter rarefaction:
+`x_A(t) = x0 - t sqrt(g h_L)`, `x_B(t) = x0 + 2 t sqrt(g h_L)`, with zero
+depth to the right and `u = 0` outside the fan. `run.sh` passes `--hr 0.0` to
+`analysis.py`; the 6-panel figure uses the rarefaction fan `[x_A, x_B]` as the
+zoom band and reports front position instead of wet shock position. Acceptance
+focuses on exit 0, `h >= 0`, mass conservation, and profile agreement against
+the dry analytical solution.
 
 ### Variants and what they test
 
@@ -77,7 +107,9 @@ bash run.sh hydrostatic_roe amr ../../install/kabre/gpu-double/bin/HydroEXA 1 n1
 
 Each plotfile gets scored against three yardsticks:
 
-1. **Exact (SWASHES analytical)** → L1, L2, Linf, shock position error
+1. **Exact (SWASHES analytical)** → L1, L2, Linf, wet shock position error;
+   in `dambreak_dry` (`--hr 0.0`) the same fields instead report the dry
+   wetting front and the rarefaction fan
 2. **Stable** (`single_level_fine__<tag>`, uniform dx0/2) → `stable_*`, `gain_stable_*`
    - AMR cannot beat this; goal is gain_stable ≈ 1 (100% recovery)
 3. **Base** (`single_level__<tag>`, uniform d0) → `base_*`, `gain_base_*`
@@ -99,6 +131,10 @@ uv run python metrics_table.py outputs/roe/amr__n1 outputs/roe/single_level__n1 
 
 # Custom deep IC (hl/hr not 0.005/0.001)
 uv run python metrics_table.py --times 15 --hl 0.01 --hr 0.002 -o custom.csv
+
+# Dry-bed Ritter case (front/rarefaction diagnostics in the same columns)
+cd tests/dambreak_dry
+uv run python metrics_table.py --times 6 --hr 0.0 -o metrics_dry.csv
 ```
 
 ### Key findings (from `solvers/roe/README.md`)
@@ -254,7 +290,7 @@ Tests use a fake `yt.Dataset` with:
 
 ## 5. Legacy Test (`tests/dambreakNoAMR/`)
 
-A different domain (51.2×1.6 m) — NOT a control for `tests/dambreak/`. Fixed-grid reference is `solvers/roe/inputs_single_level`. Not part of the active CI battery; kept for historical comparison only.
+A different domain (51.2×1.6 m) — NOT a control for `tests/dambreak_wet/`. Fixed-grid reference is `solvers/roe/inputs_single_level`. Not part of the active CI battery; kept for historical comparison only.
 
 ---
 
@@ -262,14 +298,15 @@ A different domain (51.2×1.6 m) — NOT a control for `tests/dambreak/`. Fixed-
 
 | Goal | Command |
 |------|---------|
-| **Run dambreak AMR with analysis** | `cd tests/dambreak && bash run.sh roe amr <exe> 1 tag kabreV100.gpu` |
+| **Run dambreak wet AMR with analysis** | `cd tests/dambreak_wet && bash run.sh roe amr <exe> 1 tag kabreV100.gpu` |
+| **Run dambreak dry Ritter with analysis** | `cd tests/dambreak_dry && bash run.sh roe single_level <exe> 1 tag kabreV100.gpu` |
 | **Bisect sweep (solve-only)** | `HYDROEXA_SKIP_PLOTS=1 bash run.sh roe <variant> <exe> 1 bisection kabreV100.0` |
-| **Score all runs to CSV** | `cd tests/dambreak && uv run python metrics_table.py --times 15 -o metrics.csv` |
+| **Score all runs to CSV** | `cd tests/dambreak_wet && uv run python metrics_table.py --times 15 -o metrics.csv` |
 | **Run circular dam break** | `mpirun -np 1 <exe> tests/dam/breakcircle/solvers/roe/inputs_single_level_4096_noio` |
 | **Generate circular HDF5** | `cd tests/dambreakcircle && uv run python make_test_h5.py -o CircularDambreak_4096.h5 --nx 4096` |
 | **Run lake-at-rest HydrostaticRoe** | `mpirun -np 1 <exe> tests/LakeAtRestHydrostaticRoe/inputs` |
 | **PyHydroEXA unit tests** | `cd PyHydroEXA && uv run pytest tests/ -v` |
-| **Single-frame analysis** | `uv run python tests/dambreak/analysis.py outputs/roe/amr__n1/plt0006` |
+| **Single-frame analysis** | `uv run python tests/dambreak_wet/analysis.py outputs/roe/amr__n1/plt0006` (add `--hr 0.0` for dry) |
 
 ---
 

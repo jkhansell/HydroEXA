@@ -8,7 +8,7 @@ import matplotlib.gridspec as gridspec
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from analytical import dambreak_on_wet_no_friction_analytical
+from analytical import dambreak_no_friction_analytical
 
 try:
     import yt
@@ -267,7 +267,7 @@ def plot_single_frame(plotfile_path, hl=0.005, hr=0.001, x0=5.0, L=10.0):
 
     # Analytical solution
     x = np.linspace(lo[0], hi[0], 1000)
-    h_ana, u_ana = dambreak_on_wet_no_friction_analytical(
+    h_ana, u_ana = dambreak_no_friction_analytical(
         sim_time, x, L=L, hl=hl, hr=hr, x0=x0)
 
     # Centerline profiles (native AMR, finest-level selection)

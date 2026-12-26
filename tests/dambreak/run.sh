@@ -28,6 +28,9 @@ EXE=${3:?usage: run.sh <solver> <variant> <exe> [np] [tag] [machine]}
 NP=${4:-1}
 TAG=${5:-$(date +%Y%m%d_%H%M%S)}
 MACHINE=${6:-}
+# Downstream depth used by the post-run analysis.  The dry-bed test directory
+# overrides this to 0.0 to select the Ritter dry-bed analytical solution.
+ANALYSIS_HR=${HYDROEXA_HR:-0.001}
 
 cd "$(dirname "$0")" || exit 1
 
@@ -96,8 +99,8 @@ fi
 
 for PLT in $(ls -d "${RUNDIR}"/plt* 2>/dev/null | grep -v old | sort); do
     echo "--- analysis: ${PLT}"
-    uv run python analysis.py "${PLT}" 2>&1 \
-        | grep -E '^reference|^time|shock position|error vs exact|plateau band|left reservoir|^vs single|accuracy recovered|accuracy gain|wrote' || true
+    uv run python analysis.py "${PLT}" --hr "${ANALYSIS_HR}" 2>&1 \
+        | grep -E '^reference|^time|shock position|front position|error vs exact|plateau band|rarefaction fan|left reservoir|^vs single|accuracy recovered|accuracy gain|wrote' || true
 done
 
 echo "${RUNDIR}" > /tmp/dambreak_last_rundir
