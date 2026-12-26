@@ -835,3 +835,14 @@ node_modules/
 plans
 # Superbuild dependency prefix (HDF5/AMReX), see plans/BuildSystem.md
 deps/
+
+# ============================================================
+# Test run outputs / captured logs (not sources)
+# ============================================================
+# Benchmark / serghei output directories (e.g. serghei/output_serghei_1024)
+tests/**/output_*/
+# Captured solver log dumps (sources only use *.log scripts? keep *.txt logs out)
+tests/**/*_log*.txt
+
+# Local agent session log (kept on disk, not part of the tree)
+agent_changelog.md
