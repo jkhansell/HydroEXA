@@ -290,10 +290,10 @@ void AmrMeshState::ComputeMassDiagnostics(amrex::Real time, int iteration)
             });
 
             auto result = reduce_data.value();
-            local_stats[lev].mass     = amrex::get<0>(result);
-            local_stats[lev].mom_x    = amrex::get<1>(result);
-            local_stats[lev].mom_y    = amrex::get<2>(result);
-            local_stats[lev].ke       = amrex::get<3>(result);
+            local_stats[lev].mass     += amrex::get<0>(result);
+            local_stats[lev].mom_x    += amrex::get<1>(result);
+            local_stats[lev].mom_y    += amrex::get<2>(result);
+            local_stats[lev].ke       += amrex::get<3>(result);
             local_stats[lev].min_h    = amrex::min(local_stats[lev].min_h, amrex::get<4>(result));
         }
     }
@@ -413,10 +413,10 @@ void AmrMeshState::StoreInitialMassMomentum()
             });
 
             auto result = reduce_data.value();
-            local_stats[lev].mass = amrex::get<0>(result);
-            local_stats[lev].mom_x = amrex::get<1>(result);
-            local_stats[lev].mom_y = amrex::get<2>(result);
-            local_stats[lev].ke   = amrex::get<3>(result);
+            local_stats[lev].mass += amrex::get<0>(result);
+            local_stats[lev].mom_x += amrex::get<1>(result);
+            local_stats[lev].mom_y += amrex::get<2>(result);
+            local_stats[lev].ke   += amrex::get<3>(result);
         }
     }
 
