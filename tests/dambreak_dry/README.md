@@ -54,6 +54,7 @@ dambreak_dry/
 ├── solvers/roe/
 │   ├── inputs_single_level      ← max_level=0, 512×64 (dx0), max_time=6, hr=0
 │   ├── inputs_single_level_fine ← max_level=0, 1024×128 (dx0/2), same config
+│   ├── inputs_amr               ← max_level=1 two-level AMR on 512×64 L0
 │   └── README.md
 ```
 
