@@ -422,24 +422,19 @@ Roe::compute_fluxes_Impl(SolverContext ctx, int lev, amrex::Real dt, amrex::Real
                                  - (dt_local/dy_local) * (Splus_y(i,j+1,k,n) + Sminus_y(i,j,k,n));
                 }
 
-                // --- Wet/dry clamp ---
-                // The update can leave a cell that drained below zero depth,
-                // or with momentum stranded on a film too thin to carry it.
-                // Below TOLDRY the cell is dry: depth is clamped to zero and
-                // both momentum components are discarded.  Between TOLDRY and
-                // DEPTH the water is kept but the momentum is not: a thin film
-                // has no meaningful transport, and letting it carry momentum
-                // is how a drying front starts to chatter (serghei applies the
-                // same rule at its hmin threshold).
+                // --- Positivity clamp ---
+                // The update can leave a cell that drained below zero depth.
+                // Clamp only non-positive depths to zero (and drop the
+                // momentum of a cell with no water).  Positive thin films are
+                // kept intact, including their momentum: zeroing momentum at
+                // TOLDRY or DEPTH stalls the leading film that advances the
+                // wetting front and loses the mass of films cut off below the
+                // threshold.  TOLDRY remains a flux-face dry threshold only;
+                // this state clamp must stay mass-preserving.
                 const amrex::Real h = u_n(i,j,k,0);
-                if (h < Tolerances::TOLDRY())
+                if (h <= 0.0)
                 {
-                    u_n(i,j,k,0) = std::max(h, amrex::Real(0.0));
-                    u_n(i,j,k,1) = 0.0;
-                    u_n(i,j,k,2) = 0.0;
-                }
-                else if (h < Tolerances::DEPTH())
-                {
+                    u_n(i,j,k,0) = 0.0;
                     u_n(i,j,k,1) = 0.0;
                     u_n(i,j,k,2) = 0.0;
                 }

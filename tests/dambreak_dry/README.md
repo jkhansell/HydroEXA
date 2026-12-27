@@ -51,9 +51,10 @@ dambreak_dry/
 ├── run.sh                       ← runner; defaults analysis `--hr 0.0`
 ├── outputs/                     ← run artifacts (not committed)
 │   └── roe/
-└── solvers/roe/
-    ├── inputs_single_level      ← max_level=0, max_time=6, hr=0 input
-    └── README.md
+├── solvers/roe/
+│   ├── inputs_single_level      ← max_level=0, 512×64 (dx0), max_time=6, hr=0
+│   ├── inputs_single_level_fine ← max_level=0, 1024×128 (dx0/2), same config
+│   └── README.md
 ```
 
 Generated HDF5 inputs and `outputs/` are gitignored.  Regenerate the input
@@ -63,6 +64,9 @@ locally with:
 cd tests/dambreak_dry
 uv run python make_test_h5.py --hl 0.005 --hr 0.0 --x0 5 --L 10 \
     -o RectangularDambreakDry.h5
+# 2x finer uniform mesh for the convergence check (Level-0 1024 x 128)
+uv run python make_test_h5.py --hl 0.005 --hr 0.0 --x0 5 --L 10 \
+    --nx 1024 --ny 128 -o RectangularDambreakDryFine.h5
 ```
 
 ## Running
@@ -71,6 +75,7 @@ From `tests/dambreak_dry/` (compute node / allocated job):
 
 ```bash
 bash run.sh roe single_level ../../install/<target>/bin/HydroEXA 1 <tag> kabreV100.gpu
+bash run.sh roe single_level_fine ../../install/<target>/bin/HydroEXA 1 <tag> kabreV100.gpu
 ```
 
 `run.sh` writes artifacts to `outputs/roe/<variant>__<tag>/` (`plt*`,

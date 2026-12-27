@@ -370,11 +370,15 @@ Called at intervals specified by `mass_diag_freq` (if > 0).
    - `min_h` (minimum water depth)
 3. Excludes NODATA cells (terrain mask == -9999) and dry cells (h ≤ 0).
 4. MPI-reduce sums across ranks.
-5. IO processor prints totals and conservation error percentages:
+5. IO processor prints totals and conservation changes:
    ```
    [Conservation] t=X  iter=Y  mass=M  px=Px  py=Py  KE=KE  min_h=min_h
    [Conservation error] dMass=e%  dPx=e%  dPy=e%  dKE=e%
    ```
+   `dMass` is always a percentage of the initial mass.  Momentum and kinetic
+   energy are percentages only when their initial baseline is non-zero; when
+   the baseline is zero (e.g. a fluid initially at rest), they are reported as
+   absolute changes with an `(abs)` suffix instead of dividing by zero.
 
 ---
 

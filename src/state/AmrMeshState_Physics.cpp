@@ -238,9 +238,9 @@ void AmrMeshState::WetDryCorrection(int lev)
         {
             const amrex::Real h_ij = u(i,j,k,0);
 
-            // Gate on the same dry-depth threshold as the update clamps:
-            // below DEPTH their momentum has already been discarded, so
-            // there is nothing left to mask here.
+            // Gate on DEPTH as in serghei's hmin: thinner films are left
+            // untouched here; the update positivity clamp keeps their state
+            // alive at the wetting front.
             if (h_ij < Tolerances::DEPTH()) { return; }
 
             const amrex::Real eta_ij = h_ij + z(i,j,k,0);

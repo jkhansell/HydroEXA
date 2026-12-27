@@ -29,19 +29,23 @@ namespace PhysConstants {
 /**
  * \brief Numerical tolerances, in the units of the quantity they guard.
  *
- * The distinction that matters: DEPTH and TOLDRY decide *when a cell is dry*
- * (a modelling decision), while FLUX and the TOL* family decide *when two
- * floating-point numbers are the same* (a round-off decision).  Conflating the
- * two is how a wetting front starts oscillating.
+ * The distinction that matters: DEPTH and TOLDRY decide *when the solver
+ * treats a cell or face as dry* (a modelling decision), while FLUX and the
+ * TOL* family decide *when two floating-point numbers are the same* (a
+ * round-off decision).  Conflating the two is how a wetting front starts
+ * oscillating.
  */
 namespace Tolerances {
 
     /**
-     * \brief Minimum water depth treated as water, metres.
+     * \brief Shoreline-correction depth gate, metres.
      *
-     * Below this the cell is dry: depth is clamped to zero and momentum is
-     * discarded.  Larger values stabilise thin films; smaller values preserve
-     * run-up extent.
+     * Post-step wet/dry momentum masking (WetDryCorrection) acts only on
+     * cells at least this deep, mirroring serghei's hmin gate.  The state
+     * update keeps positive thin films and clamps only non-positive depth,
+     * so DEPTH is not a dry-state cutoff.  Larger values leave more of the
+     * thin wetting film untouched; smaller values extend the mask closer to
+     * the front.
      */
     AMREX_GPU_DEVICE constexpr amrex::Real DEPTH()  { return 1.0e-4; }
 
@@ -56,9 +60,11 @@ namespace Tolerances {
     /**
      * \brief Depth threshold for the "dry" branch of the Riemann solver.
      *
-     * Deliberately smaller than DEPTH: a cell must fall further below the
-     * wet/dry threshold to be reclassified inside the flux computation than it
-     * must to be reported dry, which prevents chattering at the shoreline.
+     * Faces whose side state lies below this are treated as dry in roeSolver
+     * (depth and momentum ignored before division).  Deliberately smaller
+     * than DEPTH: the flux dry branch sits below the shoreline-correction
+     * gate so the two do not chatter against each other.  It is a face-flux
+     * threshold only, not a cell-state cutoff in the update clamp.
      */
     AMREX_GPU_DEVICE constexpr amrex::Real TOLDRY() { return 1e-6; }
 
