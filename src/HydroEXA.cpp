@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cctype>
 #include <iomanip>
+#include <string>
+#include <utility>
 
 HydroEXA::HydroEXA() {
     ReadParameters();
@@ -108,6 +110,29 @@ void HydroEXA::ReadParameters() {
             for (int i = 0; i < AMREX_SPACEDIM && i < n; ++i) {
                 physics_params.bc_params.hi_bc[i] = hi_bc_tmp[i];
             }
+        }
+
+        // Polygon boundary conditions (P2): bc_polygon_<n> vertex files, each
+        // with its own bc_type_<n> / bc_value_<n>.  Scanned upward from 0
+        // until the key is absent; the vertex files are read later, at map
+        // build time, so a bad path aborts at startup rather than mid-run.
+        for (int npoly = 0; ; ++npoly) {
+            PolygonBCInput pbc;
+            const std::string path_key = "bc_polygon_" + std::to_string(npoly);
+            if (!pp.query(path_key.c_str(), pbc.path)) { break; }
+
+            pp.query("bc_type_" + std::to_string(npoly), pbc.kind);
+            pp.query("bc_value_" + std::to_string(npoly), pbc.value);
+
+            if (pbc.kind < 0 || pbc.kind > 2) {
+                amrex::Abort("HydroEXA.bc_type_" + std::to_string(npoly) +
+                             " must be 0 (reflective), 1 (transmissive) or 2 (fixed h); got " +
+                             std::to_string(pbc.kind));
+            }
+            if (static_cast<int>(physics_params.polygon_bcs.size()) >= 64) {
+                amrex::Abort("at most 64 HydroEXA.bc_polygon_<n> entries are supported");
+            }
+            physics_params.polygon_bcs.push_back(std::move(pbc));
         }
     }
 }

@@ -143,6 +143,18 @@ class AmrMeshState : public amrex::AmrCore {
         void InitializeSolver();
 
         /**
+         * \brief Build the polygon segment map from ``bc_polygon_<n>`` inputs.
+         *
+         * Runs at the top of ``Initialize()``, before any level is made, so
+         * every cached filler defined afterwards can attach the map.  Empty
+         * when no polygon inputs are present (the uniform-BC path).
+         */
+        void BuildPolygonSegmentMap();
+
+        /// Define the three cached per-level fillers and attach the segment map.
+        void DefinePhysBCs(int lev, const amrex::Geometry& geom);
+
+        /**
          * \brief Declared for an older regridding path; never defined.
          *
          * Regridding now goes through ``AmrCore::regrid`` (called from
@@ -322,6 +334,9 @@ class AmrMeshState : public amrex::AmrCore {
         amrex::Vector<HydroPhysBC> U_physbc;
         amrex::Vector<HydroPhysBC> Eta_physbc;
         amrex::Vector<HydroPhysBC> Terrain_physbc;
+
+        /// Polygon segment map (P2); nseg == 0 when no bc_polygon_<n> inputs.
+        hydro_bc::SegmentMap m_segmap;
 
         // --- Static Database State ---
         // Ground Truth Layer: Split across MPI ranks uniformly at ith Level resolution.

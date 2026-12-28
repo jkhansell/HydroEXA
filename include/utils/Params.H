@@ -5,6 +5,7 @@
 #include <AMReX_Vector.H>
 
 #include <string>
+#include <vector>
 
 /**
  * \file Params.H
@@ -92,6 +93,25 @@ struct BCParams
 };
 
 /**
+ * \brief One polygon boundary specification from the inputs file.
+ *
+ * Parsed from ``HydroEXA.bc_polygon_<n>`` (vertex-file path),
+ * ``HydroEXA.bc_type_<n>`` and ``HydroEXA.bc_value_<n>``, scanned upward
+ * from ``n = 0`` until the key is absent.  The vertex file holds the vertex
+ * count first, then one "x y" pair per line (``#`` comments allowed) -- the
+ * same format the PyHydroEXA raster tool (P1) reads, so one file serves both.
+ *
+ * The kind codes match ``hydro_bc::BCKind`` (``boundaries/SegmentBC.H``):
+ * 0 = reflective wall, 1 = transmissive outflow, 2 = fixed depth.
+ */
+struct PolygonBCInput
+{
+    std::string path;     ///< Vertex file in physical coordinates.
+    int kind{0};          ///< BC kind applied to the clipped edge parts.
+    amrex::Real value{amrex::Real(0.0)}; ///< Ghost depth for kind == 2; ignored otherwise.
+};
+
+/**
  * \brief Physics and solver configuration.
  *
  * Parsed from ``phys.*`` (and ``HydroEXA.model``).  The three gradient
@@ -109,6 +129,7 @@ struct PhysicsParameters
     amrex::Vector<amrex::Real> umag_grad_thresh;  ///< Per-level velocity-gradient tagging threshold.
     amrex::Vector<amrex::Real> z_grad_thresh;     ///< Per-level bed-slope tagging threshold.
     BCParams bc_params;                           ///< Physical boundary-condition codes.
+    std::vector<PolygonBCInput> polygon_bcs;      ///< Polygon BC specs (``bc_polygon_<n>``), empty = uniform BCs only.
 };
 
 
