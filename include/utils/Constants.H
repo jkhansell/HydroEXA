@@ -55,7 +55,7 @@ namespace Tolerances {
      * Used when deciding whether a cell needs refinement or a diagnostic
      * reports a change; it is a physical-scale threshold, not an epsilon.
      */
-    AMREX_GPU_DEVICE constexpr amrex::Real FLUX()   { return 1.0e-7; }
+    AMREX_GPU_DEVICE constexpr amrex::Real FLUX()   { return 1.0e-6; }
 
     /**
      * \brief Depth threshold for the "dry" branch of the Riemann solver.
