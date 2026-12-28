@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # Compile & run the PolygonBC.H / SegmentBC.H geometry unit tests.
-# PolygonBC.H uses amrex::Vector, so the tests need AMReX's base headers,
-# but with a minimal CPU-only AMReX_Config.H (the generated one is a CUDA
-# build config plain g++ cannot parse).  Binaries go to /tmp/opencode so
-# nothing lands in the sshfs tree.
-#
-# Override AMREX_BASE to point at a local copy of tpl/amrex/Src/Base to
-# avoid reading AMReX headers over sshfs.
+# PolygonBC.H uses amrex::Vector, so the tests need AMReX's base headers.
+# Uses a real configured AMReX_Config.H when AMREX_CFG_DIR is set; otherwise
+# writes a minimal host-only config under TMPDIR so the header-only geometry
+# tests also run standalone.  Honours $CXX so cluster profiles (e.g. through
+# ./scripts/with-machine frontier.cpu -- bash tests/polygonbc/run_test.sh)
+# work.
 set -euo pipefail
 cd "$(dirname "$0")"
 
