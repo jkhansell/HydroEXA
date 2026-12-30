@@ -13,6 +13,7 @@ if [ -z "${HYDROEXA_NO_MODULES:-}" ]; then
     module load craype-x86-trento
     module load cray-mpich/9.1.0
     module load hdf5/1.14.6-mpi
+    module list
 fi
 
 export LD_LIBRARY_PATH="${CRAY_LD_LIBRARY_PATH:-}:${LD_LIBRARY_PATH:-}"
@@ -20,6 +21,9 @@ export OMP_PROC_BIND=spread
 export OMP_PLACES=threads
 export HSA_XNACK=1
 export MPICH_GPU_SUPPORT_ENABLED=1
+export GTL_ENABLE_HSA_IPC_SIGNAL_CACHE=1 # Cray MPICH 9.1.0 onwards; optional, but recommended
+export HSA_ENABLE_IPC_MODE_LEGACY=1
+
 
 export CC="${CC:-cc}"
 export CXX="${CXX:-CC}"
@@ -29,3 +33,5 @@ export FC="${FC:-ftn}"
 # the preset supplies it from HYDROEXA_GPU_ARCH.
 export HYDROEXA_GPU_BACKEND="HIP"
 export HYDROEXA_GPU_ARCH="gfx90a"
+export HIPCXX="${HIPCXX:-${CXX:-CC}}"
+

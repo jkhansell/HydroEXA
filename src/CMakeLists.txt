@@ -120,6 +120,12 @@ if(AMReX_MPI)
 endif()
 
 # -----------------------------------------------------------------------------
+# OpenMP
+# -----------------------------------------------------------------------------
+
+find_package(OpenMP REQUIRED COMPONENTS CXX)
+
+# -----------------------------------------------------------------------------
 # HDF5
 # -----------------------------------------------------------------------------
 # HDF5_ROOT is honoured by FindHDF5 when set; otherwise the system is searched.
@@ -191,6 +197,7 @@ target_link_libraries(HydroEXA PUBLIC
     ${_hdf5_filter_libs}
     MPI::MPI_CXX
     MPI::MPI_C
+    OpenMP::OpenMP_CXX
 )
 
 # Machine-name matching is gone: this is a named capability that any machine
@@ -222,6 +229,12 @@ if(AMReX_GPU_BACKEND STREQUAL "CUDA")
     set_target_properties(HydroEXA PROPERTIES
         CUDA_SEPARABLE_COMPILATION ON
     )
-elseif(AMReX_GPU_BACKEND STREQUAL "HIP")
-    set_source_files_properties(HydroEXA.cpp HydroEXADriver.cpp PROPERTIES LANGUAGE HIP)
+endif()
+
+if(AMReX_GPU_BACKEND STREQUAL "HIP")
+    # OpenMP::OpenMP_CXX contributes its compile flag only to CXX language
+    # compiles. AMReX is built with OpenMP and references the OpenMP runtime,
+    # so the HIP link line needs the runtime as well.
+    target_link_options(HydroEXA PRIVATE
+        $<$<LINK_LANGUAGE:HIP>:SHELL:${OpenMP_CXX_FLAGS}>)
 endif()
