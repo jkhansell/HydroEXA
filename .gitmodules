@@ -4,6 +4,7 @@
 [submodule "tpl/hdf5"]
 	path = tpl/hdf5
 	url = https://github.com/HDFGroup/hdf5.git
+	branch = develop
 [submodule "tests/refcodes/serghei"]
 	path = tests/refcodes/serghei
 	url = https://gitlab.com/serghei-model/serghei.git
