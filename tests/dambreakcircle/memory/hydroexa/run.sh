@@ -172,7 +172,18 @@ fi
 echo "=== exe:       ${EXE}"
 echo "=== artifacts: ${RUNDIR}/"
 
-mpirun -np "${NP}" "${EXE}" "${RUNDIR}/inputs" 2>&1 | tee "${RUNDIR}/log.txt"
+# Select the MPI launcher: mpirun where available (Kabre), otherwise srun on
+# Slurm-only systems such as Frontier.
+if command -v mpirun >/dev/null 2>&1; then
+    MPI_LAUNCH=(mpirun -np "${NP}")
+elif command -v srun >/dev/null 2>&1; then
+    MPI_LAUNCH=(srun -n "${NP}")
+else
+    echo "$(basename "$0"): no MPI launcher found (need mpirun or srun)" >&2
+    exit 1
+fi
+
+"${MPI_LAUNCH[@]}" "${EXE}" "${RUNDIR}/inputs" 2>&1 | tee "${RUNDIR}/log.txt"
 STATUS=${PIPESTATUS[0]}
 echo "hydroexa/${CASE} exit status: ${STATUS}"
 exit "${STATUS}"

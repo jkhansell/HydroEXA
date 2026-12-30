@@ -12,7 +12,7 @@
 #   tag      optional run label; default = timestamp
 #   machine  machine profile to source (default: machines/kabreV100.gpu
 #            resolved relative to the repo root). Sources module env
-#            (MPI, CUDA, HDF5) so mpirun is available in this shell.
+#            (MPI, CUDA, HDF5) so an MPI launcher is available in this shell.
 #
 # Every run gets its OWN folder under outputs/<solver>/ :
 #   outputs/<solver>/<variant>__<tag>/
@@ -35,7 +35,8 @@ ANALYSIS_HR=${HYDROEXA_HR:-0.0}
 cd "$(dirname "$0")" || exit 1
 
 # Source the machine profile (module loads: MPI/compilers/CUDA/HDF5) so that
-# mpirun and friends exist in this shell regardless of how run.sh was invoked.
+# an MPI launcher (mpirun or srun) exists in this shell regardless of how
+# run.sh was invoked.
 REPO_ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 # Accept absolute, repo-relative (machines/...) or bare profile name, and
 # resolve BEFORE use: we already cd-ed into tests/dambreak, so the relative
@@ -52,10 +53,16 @@ if [ ! -f "${MACHINE}" ]; then
 fi
 # shellcheck disable=SC1090
 source "${MACHINE}"
-command -v mpirun >/dev/null 2>&1 || {
-    echo "run.sh: mpirun missing after sourcing ${MACHINE}" >&2
+# Select the MPI launcher: mpirun where available (Kabre), otherwise srun on
+# Slurm-only systems such as Frontier.
+if command -v mpirun >/dev/null 2>&1; then
+    MPI_LAUNCH=(mpirun -np "${NP}")
+elif command -v srun >/dev/null 2>&1; then
+    MPI_LAUNCH=(srun -n "${NP}")
+else
+    echo "$(basename "$0"): no MPI launcher found (need mpirun or srun)" >&2
     exit 1
-}
+fi
 [ -x "${EXE}" ] || { echo "run.sh: executable not found: ${EXE}" >&2; exit 1; }
 
 CFG="solvers/${SOLVER}/inputs_${VARIANT}"
@@ -69,7 +76,7 @@ sed -e "s#^io.plot_file.*#io.plot_file = \"${RUNDIR}/plt\"#" \
 
 echo "=== dambreak_dry/${SOLVER}/${VARIANT} tag=${TAG} np=${NP} exe=${EXE}"
 echo "=== artifacts: ${RUNDIR}/"
-mpirun -np "${NP}" "${EXE}" "${RUNCFG}" 2>&1 | tee "${RUNDIR}/log.txt"
+"${MPI_LAUNCH[@]}" "${EXE}" "${RUNCFG}" 2>&1 | tee "${RUNDIR}/log.txt"
 STATUS=${PIPESTATUS[0]}
 rm -f "${RUNCFG}"
 echo "${SOLVER}/${VARIANT} exit status: ${STATUS}"
