@@ -46,7 +46,18 @@ sed -e "s/^amr.regrid_int.*/amr.regrid_int = ${REGRID}/" \
 echo "=== ${TAG}: np=${NP} reflux=${REFLUX} subcycle=${SUBCYCLE} regrid=${REGRID}"
 echo "=== exe: ${EXE}"
 
-mpirun -np "${NP}" "${EXE}" "${CFG}" 2>&1 | tee "${LOG}"
+# Select the MPI launcher: mpirun where available (Kabre), otherwise srun on
+# Slurm-only systems such as Frontier.
+if command -v mpirun >/dev/null 2>&1; then
+    MPI_LAUNCH=(mpirun -np "${NP}")
+elif command -v srun >/dev/null 2>&1; then
+    MPI_LAUNCH=(srun -n "${NP}")
+else
+    echo "$(basename "$0"): no MPI launcher found (need mpirun or srun)" >&2
+    exit 1
+fi
+
+"${MPI_LAUNCH[@]}" "${EXE}" "${CFG}" 2>&1 | tee "${LOG}"
 STATUS=${PIPESTATUS[0]}
 
 echo "${TAG} exit status: ${STATUS}"
