@@ -22,11 +22,6 @@
  * components are rotated back.  At the current call sites ``(nx, ny)`` is an
  * axis unit vector, so the rotation is trivial, but keeping it general is what
  * lets the kernel ignore which direction it was called for.
- *
- * The companion ``kernels/HydrostaticRoe.H`` declares a function with the same
- * name and a different signature.  That collision is deliberate and contained:
- * each solver's ``.cpp`` includes exactly one of the two, so the overloads
- * never meet in a single translation unit.  Do not include both.
  */
 
 /**

@@ -27,7 +27,8 @@ import numpy as np
 import glob
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from analytical import dambreak_on_wet_no_friction_analytical
+from analytical import (dambreak_no_friction_analytical, is_dry_bed,
+                        dry_front_position, dry_rarefaction_tail_position)
 
 # Re-export the yt-native readers so plot.py / analysis.py import from here
 from plot_output import (  # noqa: F401
@@ -212,7 +213,7 @@ def compare(x, h, x_ref, h_ref):
 
 def exact_profile(t, L, hl, hr, x0, n=4001, x_lo=0.0):
     xg = np.linspace(x_lo, x_lo + L, n)
-    h_ana, u_ana = dambreak_on_wet_no_friction_analytical(t, xg, L=L, hl=hl, hr=hr, x0=x0)
+    h_ana, u_ana = dambreak_no_friction_analytical(t, xg, L=L, hl=hl, hr=hr, x0=x0)
     return xg, h_ana, u_ana
 
 
@@ -226,6 +227,13 @@ def analytical_shock_position(t, L, hl, hr, x0):
     return xg[above[-1]] + (xg[1] - xg[0])
 
 
+def analytical_front_position(t, L, hl, hr, x0):
+    """Wet shock position (h_R > 0) or dry wetting-front position (h_R = 0)."""
+    if is_dry_bed(hr):
+        return dry_front_position(t, hl=hl, x0=x0, L=L)
+    return analytical_shock_position(t, L, hl, hr, x0)
+
+
 def numeric_shock_position(x, h):
     """Shock location from the numeric profile: steepest h gradient in the
     right half of the domain."""
@@ -236,6 +244,29 @@ def numeric_shock_position(x, h):
     dh = np.diff(hs)
     i = int(np.argmin(dh))
     return 0.5 * (xs[i] + xs[i + 1])
+
+
+def numeric_front_position(x, h, hl, thresh_frac=1e-3):
+    """Rightmost wet/dry front location from a numerical profile.
+
+    The dry-bed exact front is the zero-depth edge x_B.  Numerically the last
+    wet cell can carry a tiny diffused tail, so take the right face of the
+    last cell whose depth exceeds thresh_frac * h_L.
+    """
+    x = np.asarray(x, dtype=float)
+    h = np.asarray(h, dtype=float)
+    if x.size == 0:
+        return np.nan
+    th = thresh_frac * hl
+    wet = np.flatnonzero(h > th)
+    if wet.size == 0:
+        wet = np.flatnonzero(h > 0.0)
+        if wet.size == 0:
+            return float(x[-1])
+    i = int(wet[-1])
+    if i + 1 >= x.size:
+        return float(x[i])
+    return float(0.5 * (x[i] + x[i + 1]))
 
 
 def _flat_runs(t, L, hl, hr, x0):
@@ -292,6 +323,28 @@ def plateau_band(t, L, hl, hr, x0):
     return xa, xb
 
 
+def rarefaction_band(t, L, hl, hr, x0):
+    """Exact dry-bed rarefaction fan [x_A(t), x_B(t)] clipped to the domain.
+
+    This is the dry-bed counterpart of plateau_band: the region where the
+    exact Ritter solution is smooth and varying, instead of flat.
+    """
+    if t <= 0.0:
+        return None
+    xa = dry_rarefaction_tail_position(t, hl=hl, x0=x0, L=L)
+    xb = dry_front_position(t, hl=hl, x0=x0, L=L)
+    if xb <= xa:
+        return None
+    return xa, xb
+
+
+def diagnostic_band(t, L, hl, hr, x0):
+    """Region scored and zoomed in the figures: wet plateau or dry fan."""
+    if is_dry_bed(hr):
+        return rarefaction_band(t, L, hl, hr, x0)
+    return plateau_band(t, L, hl, hr, x0)
+
+
 def lake_band(t, L, hl, hr, x0):
     """Interior of the exact solution's left reservoir (undisturbed, at rest).
     A well-balanced solver must keep this EXACTLY constant; the classic-Roe
@@ -319,15 +372,22 @@ def all_metrics(x, h, t, L, hl, hr, x0, refs=None):
     xg, h_ana, _ = exact_profile(t, L, hl, hr, x0)
     h_ref = np.interp(x, xg, h_ana)
     m = {}
-    m["shock_num"] = numeric_shock_position(x, h)
-    m["shock_ana"] = analytical_shock_position(t, L, hl, hr, x0)
+    dry = is_dry_bed(hr)
+    m["dry"] = bool(dry)
+    if dry:
+        m["shock_num"] = numeric_front_position(x, h, hl)
+        m["shock_ana"] = analytical_front_position(t, L, hl, hr, x0)
+    else:
+        m["shock_num"] = numeric_shock_position(x, h)
+        m["shock_ana"] = analytical_front_position(t, L, hl, hr, x0)
     m["shock_err"] = m["shock_num"] - m["shock_ana"]
     m["shock_err_pct"] = 100.0 * abs(m["shock_err"]) / L
     m.update(norms(x, h - h_ref))
 
-    # The same norms restricted to the intermediate plateau, where the
-    # classic Roe discretisation is expected to be weakest.
-    band = plateau_band(t, L, hl, hr, x0)
+    # Wet: norms restricted to the intermediate plateau, where the classic
+    # Roe discretisation is expected to be weakest.  Dry: norms over the
+    # rarefaction fan, the dry-bed counterpart of the plateau.
+    band = diagnostic_band(t, L, hl, hr, x0)
     sel = (x > band[0]) & (x < band[1]) if band is not None else None
     if sel is not None and np.count_nonzero(sel) >= 5:
         pn = norms(x[sel], h[sel] - np.interp(x[sel], xg, h_ana))
@@ -369,12 +429,15 @@ def all_metrics(x, h, t, L, hl, hr, x0, refs=None):
 
 def metrics_summary(m, ref_labels=None):
     """Human-readable metric block. ref_labels maps slot -> display label."""
+    dry = bool(m.get("dry", False))
+    pos_name = "front position" if dry else "shock position"
+    band_name = "rarefaction fan" if dry else "plateau band"
     txt = (
-        f"shock position: numerical {m['shock_num']:.4f}  analytical {m['shock_ana']:.4f}"
+        f"{pos_name}: numerical {m['shock_num']:.4f}  analytical {m['shock_ana']:.4f}"
         f"  error {m['shock_err']:+.4f} ({m['shock_err_pct']:.2f}% of L)\n"
         f"error vs exact:      L1 = {m['L1']:.3e}   L2 = {m['L2']:.3e}"
         f"   Linf = {m['Linf']:.3e}\n"
-        f"  plateau band:      L1 = {m['plateau_L1']:.3e}   L2 = {m['plateau_L2']:.3e}"
+        f"  {band_name}:      L1 = {m['plateau_L1']:.3e}   L2 = {m['plateau_L2']:.3e}"
         f"   Linf = {m['plateau_Linf']:.3e}\n"
         f"left reservoir:      range = {m['lake_range']:.3e}"
         f"   level offset = {m['lake_level_err']:.3e}"

@@ -1,0 +1,215 @@
+#!/bin/bash
+# =============================================================================
+# serghei circular dam break — self-contained JUBE memory job
+# =============================================================================
+# Generated from run_Memory.slurm.in by jobsubs.yaml; do not edit the generated
+# file. Placeholders (#...#) are filled in by the substituteset.
+#
+# The job:
+#   1. loads the serghei machine profile (modules, CUDA, PnetCDF)
+#   2. prepares an init-only input in a temporary directory
+#      (simLength = 0: peak GPU memory is reached during initialisation)
+#   3. samples nvidia-smi memory.used every 50 ms while serghei runs
+#   4. copies log.txt + status.txt + memory.txt back to the JUBE work dir
+#      and removes the temporary input/output directories
+# =============================================================================
+#SBATCH --job-name=#JOB_NAME#
+#SBATCH --partition=#PARTITION#
+#ACCOUNT_LINE#
+#RES_LINE#
+#SBATCH --exclusive
+#SBATCH --nodes=#NODES#
+#SBATCH --ntasks-per-node=#NTASKS_PER_NODE#
+#SBATCH --time=#WALLTIME#
+#SBATCH --output=#OUT_FILEPATH#
+#SBATCH --error=#ERROR_FILEPATH#
+
+set -u
+
+SUBMIT_DIR="${SLURM_SUBMIT_DIR:-$PWD}"
+
+REPO="#REPO#"
+TEST_DIR="${REPO}/tests/dambreakcircle/memory/serghei"
+
+GRID=#GRID#
+NP=#NP#
+THREADS=#THREADS#
+BF=#BF#
+RL=#RL#
+MACHINE="#MACHINE#"
+EXE="#EXE#"
+TAG="jube_mem_${GRID}_${SLURM_JOB_ID:-$$}"
+
+PEAK=0
+BF_EFF=0
+WORK_TMP=""
+
+write_metrics() {
+    {
+        echo "peak_gpu_mib : ${PEAK}"
+        echo "bf_eff : ${BF_EFF:-0}"
+    } > "${SUBMIT_DIR}/memory.txt"
+}
+
+cleanup() {
+    if [ -n "${WORK_TMP}" ] && [ -d "${WORK_TMP}" ]; then
+        rm -rf "${WORK_TMP}"
+    fi
+}
+
+fail() {
+    echo "jube memory/serghei N=${GRID}: $*" >&2
+    write_metrics
+    echo failed > "${SUBMIT_DIR}/status.txt"
+    exit 1
+}
+
+trap cleanup EXIT
+
+# binaries may be given absolute or relative to the repository root
+case "${EXE}" in
+    /*) ;;
+    *)  EXE="${REPO}/${EXE}" ;;
+esac
+
+# A batch shell is non-interactive, so Lmod may not be initialised yet.
+if ! type module >/dev/null 2>&1; then
+    for _init in /etc/profile.d/modules.sh /etc/profile.d/lmod.sh \
+                 /usr/share/lmod/lmod/init/bash /usr/share/Modules/init/bash; do
+        if [ -r "${_init}" ]; then
+            # shellcheck disable=SC1090
+            . "${_init}"
+            break
+        fi
+    done
+fi
+
+if [ -n "${MACHINE}" ]; then
+    PROFILE="${REPO}/tests/refcodes/serghei/machines/${MACHINE}"
+    [ -f "${PROFILE}" ] || fail "serghei profile not found: ${PROFILE}"
+    # shellcheck disable=SC1090
+    . "${PROFILE}" || fail "failed to source ${PROFILE}"
+fi
+
+[ -x "${EXE}" ] || fail "serghei not found: ${EXE}"
+command -v nvidia-smi >/dev/null 2>&1 || fail "nvidia-smi not found"
+
+# A batch shell may not have uv on PATH; locate it for input generation.
+UV_BIN=$(command -v uv 2>/dev/null || true)
+if [ -z "${UV_BIN}" ]; then
+    for _c in "${HOME}/.local/bin/uv" "${HOME}/.cargo/bin/uv" \
+              /usr/local/bin/uv /data/jovillalobos/uv/uv; do
+        if [ -x "${_c}" ]; then
+            UV_BIN="${_c}"
+            break
+        fi
+    done
+fi
+
+# -----------------------------------------------------------------------------
+# Grid preparation: reduce blocking factor to a power of two dividing L0
+# -----------------------------------------------------------------------------
+POW2=$((1 << RL))
+if [ $((GRID % POW2)) -ne 0 ]; then
+    fail "grid ${GRID} is not divisible by 2**terrain_ref_lev=${POW2}"
+fi
+L0=$((GRID / POW2))
+
+BF_EFF=${BF}
+while [ "${BF_EFF}" -gt 0 ] && [ $((L0 % BF_EFF)) -ne 0 ]; do
+    BF_EFF=$((BF_EFF / 2))
+done
+[ "${BF_EFF}" -gt 0 ] || fail "no power-of-two blocking factor for L0=${L0}"
+if [ "${BF_EFF}" -ne "${BF}" ]; then
+    echo "=== grid: blocking_factor ${BF} -> ${BF_EFF} (largest power of two dividing L0=${L0})"
+fi
+
+# -----------------------------------------------------------------------------
+# Temporary input/output directories
+# -----------------------------------------------------------------------------
+WORK_TMP=$(mktemp -d "${SUBMIT_DIR}/.serghei_mem_${GRID}_XXXXXX") || \
+    fail "cannot create temporary directory"
+INDIR="${WORK_TMP}/in"
+OUTDIR="${WORK_TMP}/out"
+mkdir -p "${INDIR}" || fail "cannot create ${INDIR}"
+
+CACHED_NC="${TEST_DIR}/inputs/${GRID}/input.nc"
+if [ -f "${CACHED_NC}" ]; then
+    echo "=== input: using existing ${CACHED_NC}"
+    ln -s "${CACHED_NC}" "${INDIR}/input.nc" || fail "cannot link ${CACHED_NC}"
+else
+    [ -n "${UV_BIN}" ] || fail "uv not found (needed to generate input for N=${GRID})"
+    echo "=== input: generating N=${GRID} (blocking_factor=${BF_EFF}, terrain_ref_lev=${RL})"
+    (
+        cd "${TEST_DIR}" && \
+        "${UV_BIN}" run python3 make_test_nc.py -o "${INDIR}/input.nc" \
+            --nx "${GRID}" --blocking-factor "${BF_EFF}" \
+            --terrain-ref-lev "${RL}"
+    ) > "${SUBMIT_DIR}/input_gen.out" 2>&1 || fail "make_test_nc.py failed"
+fi
+
+cp "${TEST_DIR}/sw.input" "${INDIR}/sw.input" || fail "cannot copy sw.input"
+# simLength = 0: initialisation only; serghei's peak GPU memory occurs at init
+sed -e 's/^simLength:.*/simLength: 0/' "${TEST_DIR}/parameters.input" \
+    > "${INDIR}/parameters.input" || fail "cannot write parameters.input"
+
+# -----------------------------------------------------------------------------
+# Sample nvidia-smi memory.used every 50 ms while serghei runs
+# -----------------------------------------------------------------------------
+MEMFILE="${SUBMIT_DIR}/memory_samples.txt"
+STOPFILE="${SUBMIT_DIR}/.stop_memory_sampler"
+rm -f "${MEMFILE}" "${STOPFILE}"
+
+sample_gpu_memory() {
+    local memfile=$1 stopfile=$2
+    while [ ! -e "${stopfile}" ]; do
+        nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits \
+            >> "${memfile}" 2>/dev/null || true
+        sleep 0.05
+    done
+}
+
+echo "=== JUBE memory job ${TAG}: serghei/${GRID} np=${NP} threads=${THREADS} on $(hostname)"
+echo "=== machine:   ${MACHINE:-<current environment>}"
+echo "=== exe:       ${EXE}"
+echo "=== input:     ${INDIR}/ (simLength=0, blocking_factor=${BF_EFF})"
+
+sample_gpu_memory "${MEMFILE}" "${STOPFILE}" &
+SAMPLER_PID=$!
+sleep 0.1
+
+RUN_OUT="${SUBMIT_DIR}/run.out"
+STATUS=0
+timeout 1800 mpirun -np "${NP}" "${EXE}" "${INDIR}/" "${OUTDIR}/" "${THREADS}" \
+    > "${RUN_OUT}" 2>&1 || STATUS=$?
+
+touch "${STOPFILE}"
+wait "${SAMPLER_PID}" 2>/dev/null || true
+rm -f "${STOPFILE}"
+
+PEAK=$(sort -n "${MEMFILE}" 2>/dev/null | tail -n 1)
+[ -n "${PEAK}" ] || PEAK=0
+
+# Strip serghei's ANSI colour codes so the JUBE patterns can anchor at line start.
+if [ -f "${RUN_OUT}" ]; then
+    sed -r 's/\x1b\[[0-9;]*m//g' "${RUN_OUT}" > "${SUBMIT_DIR}/log.txt" 2>/dev/null || \
+        cp "${RUN_OUT}" "${SUBMIT_DIR}/log.txt"
+fi
+if [ -f "${OUTDIR}/log.out" ]; then
+    cp "${OUTDIR}/log.out" "${SUBMIT_DIR}/serghei_log.out" 2>/dev/null || true
+fi
+
+write_metrics
+
+if [ "${STATUS}" -eq 0 ] && grep -q "SIMULATION FINISHED" "${SUBMIT_DIR}/log.txt" 2>/dev/null; then
+    echo success > "${SUBMIT_DIR}/status.txt"
+else
+    echo failed > "${SUBMIT_DIR}/status.txt"
+fi
+
+echo "=== memory N=${GRID}: rc=${STATUS} peak=${PEAK} MiB"
+if [ -f "${SUBMIT_DIR}/log.txt" ]; then
+    grep -E 'Initialisation complete|Time elapsed|SIMULATION FINISHED' \
+        "${SUBMIT_DIR}/log.txt" | tail -n 4 || true
+fi
+exit "${STATUS}"

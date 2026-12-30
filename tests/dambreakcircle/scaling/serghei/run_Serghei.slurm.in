@@ -1,0 +1,127 @@
+#!/bin/bash
+# =============================================================================
+# serghei circular dam break — self-contained JUBE job script
+# =============================================================================
+# Generated from run_Serghei.slurm.in by jobsubs.yaml; do not edit the
+# generated file. Placeholders (#...#) are filled in by the substituteset.
+#
+#   1. load the serghei machine profile (modules, CUDA, PnetCDF)
+#   2. generate the NetCDF input if it is missing
+#   3. run serghei under MPI and keep its timer log
+#   4. hand log.txt + status.txt back to the JUBE work directory
+# =============================================================================
+#SBATCH --job-name=#JOB_NAME#
+#SBATCH --partition=#PARTITION#
+#ACCOUNT_LINE#
+#RES_LINE#
+#SBATCH --nodes=#NODES#
+#SBATCH --ntasks-per-node=#NTASKS_PER_NODE#
+#SBATCH --time=#WALLTIME#
+#SBATCH --output=#OUT_FILEPATH#
+#SBATCH --error=#ERROR_FILEPATH#
+
+set -u
+
+SUBMIT_DIR="${SLURM_SUBMIT_DIR:-$PWD}"
+
+REPO="#REPO#"
+TEST_DIR="${REPO}/tests/dambreakcircle/scaling/serghei"
+
+CASE=#CASE#
+NP=#NP#
+THREADS=#THREADS#
+BF=#BF#
+RL=#RL#
+MACHINE="#MACHINE#"
+EXE="#EXE#"
+TAG="jube_${SLURM_JOB_ID:-$$}"
+
+fail() {
+    echo "jube/serghei: $*" >&2
+    echo failed > "${SUBMIT_DIR}/status.txt"
+    exit 1
+}
+
+case "${EXE}" in
+    /*) ;;
+    *)  EXE="${REPO}/${EXE}" ;;
+esac
+
+# A batch shell is non-interactive, so Lmod may not be initialised yet.
+if ! type module >/dev/null 2>&1; then
+    for _init in /etc/profile.d/modules.sh /etc/profile.d/lmod.sh \
+                 /usr/share/lmod/lmod/init/bash /usr/share/Modules/init/bash; do
+        if [ -r "${_init}" ]; then
+            # shellcheck disable=SC1090
+            . "${_init}"
+            break
+        fi
+    done
+fi
+
+cd "${TEST_DIR}" || fail "cannot cd to ${TEST_DIR}"
+
+if [ -n "${MACHINE}" ]; then
+    PROFILE="${REPO}/tests/refcodes/serghei/machines/${MACHINE}"
+    [ -f "${PROFILE}" ] || fail "serghei profile not found: ${PROFILE}"
+    # shellcheck disable=SC1090
+    . "${PROFILE}" || fail "failed to source ${PROFILE}"
+fi
+
+[ -x "${EXE}" ] || fail "serghei not found: ${EXE}"
+
+# -----------------------------------------------------------------------------
+# Input
+# -----------------------------------------------------------------------------
+INDIR="inputs/${CASE}"
+OUTDIR="outputs/${CASE}__${TAG}"
+mkdir -p "${INDIR}" outputs || fail "cannot create ${INDIR}"
+
+if [ ! -f "${INDIR}/input.nc" ]; then
+    echo "=== input:     generating ${INDIR}/input.nc"
+    UV_BIN=$(command -v uv 2>/dev/null || true)
+    if [ -z "${UV_BIN}" ]; then
+        for _c in "${HOME}/.local/bin/uv" "${HOME}/.cargo/bin/uv" /usr/local/bin/uv; do
+            [ -x "${_c}" ] && UV_BIN="${_c}" && break
+        done
+    fi
+    [ -n "${UV_BIN}" ] || fail "uv not found (needed to generate ${INDIR}/input.nc)"
+    "${UV_BIN}" run python3 make_test_nc.py -o "${INDIR}/input.nc" --nx "${CASE}" \
+        --blocking-factor "${BF}" --terrain-ref-lev "${RL}" || \
+        fail "make_test_nc.py failed"
+else
+    echo "=== input:     using existing ${INDIR}/input.nc"
+fi
+cp parameters.input sw.input "${INDIR}/" || fail "cannot copy serghei parameters"
+
+# serghei refuses to run if the output directory already exists
+rm -rf "${OUTDIR}"
+
+echo "=== JUBE job ${TAG}: serghei/${CASE} np=${NP} threads=${THREADS} on $(hostname)"
+echo "=== machine:   ${MACHINE:-<current environment>}"
+echo "=== exe:       ${EXE}"
+echo "=== input:     ${INDIR}/"
+echo "=== artifacts: ${OUTDIR}/"
+
+# serghei creates OUTDIR itself, so stdout is captured beside it and moved in
+LOG=$(mktemp) || fail "cannot create a log file"
+# shellcheck disable=SC2086
+mpirun -np "${NP}" "${EXE}" "${INDIR}/" "${OUTDIR}/" "${THREADS}" >"${LOG}" 2>&1
+STATUS=$?
+
+mkdir -p "${OUTDIR}"
+mv "${LOG}" "${OUTDIR}/stdout.out"
+# serghei colourises its output; strip ANSI escapes so the JUBE patterns can
+# anchor on the start of a line.  stdout.out, not log.out: log.out is serghei's
+# own timer breakdown (SERGHEI TIMERS) and must not be clobbered.
+sed -r 's/\x1b\[[0-9;]*m//g' "${OUTDIR}/stdout.out" > "${SUBMIT_DIR}/log.txt" 2>/dev/null || true
+
+if [ "${STATUS}" -eq 0 ] && grep -q "SIMULATION FINISHED" "${SUBMIT_DIR}/log.txt" 2>/dev/null; then
+    echo success > "${SUBMIT_DIR}/status.txt"
+else
+    echo failed > "${SUBMIT_DIR}/status.txt"
+fi
+
+grep -E 'SIMULATION FINISHED|Time elapsed|ERROR' "${SUBMIT_DIR}/log.txt" | tail -n 5
+echo "=== serghei/${CASE} (np=${NP}) exit status: ${STATUS}"
+exit "${STATUS}"

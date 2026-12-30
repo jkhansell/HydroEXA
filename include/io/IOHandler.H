@@ -195,6 +195,7 @@ private:
     Checkpointer checkpointer;                  ///< Checkpoint reader/writer.
     std::string chk_file{"chk"};                ///< Checkpoint prefix; see setter note.
     std::string plotfile_prefix{"plt"};         ///< Plotfile prefix.
+    std::string plotfile_compression{"None@0"}; ///< HDF5 filter descriptor.
     std::string plotfile_writer_type{"native"}; // "native" or "hdf5"
 
 public:
@@ -207,6 +208,9 @@ public:
 
     /// Select the plotfile writer: ``native`` (default) or ``hdf5``.
     void SetPlotfileWriterType(const std::string& type) { plotfile_writer_type = type; }
+
+    /// HDF5 compression descriptor, from ``io.plot_compression``.
+    void SetPlotfileCompression(const std::string& compression) { plotfile_compression = compression; }
 };
 
 #endif

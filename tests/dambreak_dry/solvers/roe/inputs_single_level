@@ -1,0 +1,67 @@
+# =====================================================================
+# HYDROEXA — 2D Rectangular Dam Break — DRY-BED (Ritter) variant
+# =====================================================================
+# Same domain/grid as the wet dambreak single-level run, but the downstream
+# depth is h_R = 0.0 (dry bed) instead of 0.001, so the collapsing dam
+# produces a rarefaction fan advancing over dry terrain.  This is the direct
+# test of the wet/dry treatment (Roe update clamp + WetDryCorrection).  No
+# NODATA terrain here — that path is dambreakcircle's job.
+#
+#   h_L = 0.005 (wet)  |  dam at x = 5  |  h_R = 0.0 (dry)
+#
+# Exact solution: SWASHES dry-bed Ritter rarefaction (no friction, flat bed,
+# no shock).  The fan spans x_A(t) = x0 - t sqrt(g h_L) to
+# x_B(t) = x0 + 2 t sqrt(g h_L); benchmark time T = 6 s.
+#
+# Single level (max_level = 0): clean 1D fan/front, no AMR coupling.
+# =====================================================================
+
+# =====================================================================
+# HYDROEXA CORE SIMULATION PARAMETERS
+# =====================================================================
+HydroEXA.max_time          = 6
+HydroEXA.model             = "Roe"
+HydroEXA.log_verbosity = 0
+HydroEXA.cfl               = 0.5
+
+HydroEXA.h_grad_thresh     = 0.0075 0.01 0.0125 0.015
+HydroEXA.umag_grad_thresh  = 0.0075 0.01 0.0125 0.015
+HydroEXA.z_grad_thresh     = 0.0075 0.01 0.0125 0.015
+HydroEXA.mass_diag_freq    = 5
+
+# =====================================================================
+# BOUNDARY CONDITIONS
+# =====================================================================
+# Physical BC type indices:
+#   0 = Reflective Walls    1 = Transmissive Boundaries
+#
+# Same BCs as the all-wet dambreak (transmissive in x, wall in y).
+
+HydroEXA.lo_bc         =  1 0   # X_BC, Y_BC
+HydroEXA.hi_bc         =  1 0   # X_BC, Y_BC
+
+# =====================================================================
+# AMR RUNTIME ADAPTIVITY CONFIGURATION
+# =====================================================================
+amr.max_level              = 0
+amr.regrid_int             = 0
+amr.do_reflux              = 0
+amr.do_subcycle            = 0
+amr.blocking_factor        = 32
+amr.v                      = 1
+
+amr.terrain_ref_lev        = 1
+
+amr.ref_ratio              = 2 2 2
+
+# =====================================================================
+# SYSTEM PARALLEL DATA / INPUT OUTPUT MANAGEMENT
+# ====================================================================
+io.chk_freq                = 10000
+io.plot_freq               = 1
+io.chk_type                = HDF5
+io.async_io                = 1
+
+io.input_file              = "RectangularDambreakDry.h5"
+io.plot_file = "outputs/roe/plt"
+io.chk_file                = "checkpoints/chk"

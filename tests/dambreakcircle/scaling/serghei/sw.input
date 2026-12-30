@@ -1,0 +1,4 @@
+initialMode : netcdf
+friction : none
+roughness : 0.00
+dryDepth : 0.0

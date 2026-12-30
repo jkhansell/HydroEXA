@@ -19,6 +19,10 @@ Usage:
   uv run python analysis.py outputs/roe/amr__n1/plt00006 \
       [--output analysis.png] [--hl 0.005 --hr 0.001 --x0 5.0 --L 10.0]
 
+For the dry-bed Ritter benchmark pass `--hr 0.0`: the analytical solution
+switches to the dry rarefaction fan, the zoom band becomes [x_A, x_B], and
+the front position replaces the wet shock position in the metrics block.
+
 If --output is omitted the PNG is written next to the plotfile as
 analysis_t<t>.png with the ACTUAL time.
 """

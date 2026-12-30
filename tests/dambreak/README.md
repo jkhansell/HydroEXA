@@ -14,6 +14,10 @@ as opposed to unit-level checks.
 > tight acceptance criteria are the highest-value automation target; kernel
 > unit tests can be evaluated later once the E2E battery is stable.
 
+> **Test directory split:** the self-contained wet and dry dam-break
+> batteries now live in `tests/dambreak_wet/` and `tests/dambreak_dry/`.
+> This directory keeps the original shared/original cases and scripts.
+
 ## The analytical benchmark (SWASHES)
 
 The reference solution is the **exact self-similar Riemann solution** of the
@@ -68,11 +72,9 @@ dambreak/
 ├── profile_probe.py     ← yt centerline probe (levels, C-F edges, jump table)
 ├── run.sh               ← generic runner: bash run.sh <solver> <variant> <exe>
 ├── outputs/             ← ALL run artifacts, per solver (not committed)
-│   ├── roe/
-│   └── hydrostatic_roe/
+│   └── roe/
 └── solvers/
-    ├── roe/             ← classic Roe: inputs variants + README
-    └── hydrostatic_roe/ ← hydrostatic (well-balanced) Roe: inputs + README
+    └── roe/             ← classic Roe: inputs variants + README
 ```
 
 - **Input `.h5` lives once at the parent** — every solver/variant consumes the
@@ -91,7 +93,6 @@ dambreak/
 | `roe` | `amr_nosubcycle` | subcycle=0 (lockstep dt) | isolates subcycled time interpolation |
 | `roe` | `single_level_fine` | max_level=0, 1024×128 (`dx0/2`) | **stable** yardstick: uniform solution at the AMR level-1 cell size |
 | `roe` | `single_level` | max_level=0, 512×64 (`dx0`) | **base** yardstick: fixed-grid scheme baseline (no AMR) |
-| `hydrostatic_roe` | `amr` | reflux=1, subcycle=1, regrid=50 | well-balanced solver under dynamics |
 
 The bisection principle: any AMR-only defect must vanish in `single_level`;
 any reflux-only defect must vanish in `amr_noreflux`; any subcycle-only
@@ -109,7 +110,6 @@ source machines/<target>          # MPI/compilers/CUDA
 bash run.sh roe single_level_fine ../../install_<target>/hydroexa_DOUBLE/bin/HydroEXA [np] [tag]
 bash run.sh roe single_level      ... [np] [tag]   # same tag
 bash run.sh roe amr               ... [np] [tag]   # same tag → both references
-bash run.sh hydrostatic_roe amr   ... [np] [tag]
 ```
 
 **Both single levels must run first with the same tag**, because every other
@@ -340,9 +340,7 @@ tag**. Columns include `L1`, `L2`, `Linf` (vs exact), `plateau_*`, `lake_*`,
   widening" at t=25/30 in the baseline table is partly this regime change.
 
 - **Classic Roe is not well-balanced:** left reservoir `lake_range` ~5e-5 with
-  the surface ~0.1 % low. `HydrostaticRoe` holds `1e-15` with zero offset —
-  that is the correct discriminator between the solvers, and it is why
-  `hydrostatic_roe` wins L1 despite being the noisiest on the plateau.
+  the surface ~0.1 % low.
 - `tests/dambreakNoAMR/` (legacy) is a **different problem** — not a valid
   control for this battery; `solvers/*/inputs_single_level` is the fixed-grid
   reference.

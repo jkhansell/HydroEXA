@@ -301,7 +301,7 @@ HydroPhysBC::()                                20679     0.4969     0.4969     0
 
 Read `Excl. Max` (exclusive, i.e. self time) and `Max %`, and use `NCalls` to
 tell a cheap-but-frequent region from an expensive-but-rare one. Regions come
-from `BL_PROFILE` in `src/HydroEXA.cpp`, `src/solvers/{Roe,HydrostaticRoe}.cpp`
+from `BL_PROFILE` in `src/HydroEXA.cpp`, `src/solvers/Roe.cpp`
 and `src/state/AmrMeshState_*.cpp`; AMReX and AMReX's own headers are already
 instrumented, so `FabArray::setVal()` and friends appear without any changes
 here. Add a `BL_PROFILE("Name")` at the top of a function to widen the picture —

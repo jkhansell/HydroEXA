@@ -99,7 +99,11 @@ void AmrMeshState::ResizeLevels(int nlevs) {
 
 void AmrMeshState::Initialize() {
     BL_PROFILE("AmrMeshState::Initialize");
-    
+
+    // Polygon BC segments (P2): build before any level is made, so every
+    // cached filler defined by MakeNewLevel*/RemakeLevel can attach the map.
+    BuildPolygonSegmentMap();
+
     amrex::Real time = 0.0;
     int initial_step = 0;
 
@@ -118,6 +122,56 @@ void AmrMeshState::Initialize() {
         // already allocated the initial DynamicFluid Multifab and now refinement or coarsening
         // is tackled by physics
         StaticFluid.reset();
+    }
+}
+
+void AmrMeshState::BuildPolygonSegmentMap()
+{
+    m_segmap = hydro_bc::SegmentMap{};
+
+    if (physics_p.polygon_bcs.empty()) { return; }
+
+    // Domain bounds in the same physical frame as the polygon vertices: the
+    // HDF5 metadata is authoritative (geometry contract, HydroEXA::Initialize).
+    amrex::Real const xlo = metadata.prob_lo_x;
+    amrex::Real const ylo = metadata.prob_lo_y;
+    amrex::Real const xhi = metadata.prob_hi_x;
+    amrex::Real const yhi = metadata.prob_hi_y;
+
+    amrex::Vector<hydro_bc::PolygonBCSpec> specs;
+    specs.reserve(physics_p.polygon_bcs.size());
+    for (const auto& pbc : physics_p.polygon_bcs) {
+        hydro_bc::PolygonBCSpec spec;
+        try {
+            spec.poly = hydro_bc::readPolygonFile(pbc.path);
+        } catch (const std::exception& e) {
+            amrex::Abort(std::string("reading polygon boundary: ") + e.what());
+        }
+        spec.kind  = pbc.kind;
+        spec.value = pbc.value;
+        specs.push_back(std::move(spec));
+    }
+
+    if (!hydro_bc::buildSegmentMap(m_segmap, specs, xlo, xhi, ylo, yhi)) {
+        amrex::Abort("polygon boundary conditions exceed the SegmentMap capacity (" +
+                     std::to_string(hydro_bc::SegmentMap::kMaxSegments) + " segments)");
+    }
+
+    LOG_STREAM(INFO) << "[PolygonBC] " << m_segmap.nseg << " segment(s) from "
+                     << physics_p.polygon_bcs.size() << " polygon(s)";
+}
+
+void AmrMeshState::DefinePhysBCs(int lev, const amrex::Geometry& geom)
+{
+    U_physbc[lev].define(geom, U_bcs);
+    Terrain_physbc[lev].define(geom, Terrain_bcs);
+    Eta_physbc[lev].define(geom, Eta_bcs);
+
+    // Polygon segments (P2) override the uniform BC on clipped edge parts.
+    // Terrain never takes segments: its BCs are always extrapolated.
+    if (m_segmap.nseg > 0) {
+        U_physbc[lev].set_segments(m_segmap);
+        Eta_physbc[lev].set_segments(m_segmap);
     }
 }
 
@@ -176,8 +230,6 @@ void AmrMeshState::InitializeSolver()
 {
     if (physics_p.model == "Roe") {
         solver = Roe{};
-    } else if (physics_p.model == "HydrostaticRoe") {
-        solver = HydrostaticRoe{};
     } else {  // fill with else ifs later
         amrex::Abort("Unknown solver type: " + physics_p.model);
     }
