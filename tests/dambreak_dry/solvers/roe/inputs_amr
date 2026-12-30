@@ -1,0 +1,60 @@
+# =====================================================================
+# HYDROEXA — 2D Rectangular Dam Break — DRY-BED (Ritter) AMR variant
+# =====================================================================
+# Same dry-bed Ritter setup as inputs_single_level (h_L = 0.005, h_R = 0,
+# dam at x = 5, domain 10 x 1.25, benchmark T = 6 s), now with one level of
+# adaptive refinement (max_level = 1, refinement ratio 2) so the rarefaction
+# fan and wetting front run at dx0/2 while the dry right side stays coarse.
+#
+# Purpose: check whether the localized x = 5 sonic-point kink of the
+# first-order Roe entropy fix shrinks with the AMR refined cell size, and
+# compare the composite profile/errors against single_level and
+# single_level_fine.  regrid_int = 5 with n_error_buf = 4 keeps the moving
+# front inside the fine patch (see docs/PIPELINE.md §8a).
+# =====================================================================
+
+# =====================================================================
+# HYDROEXA CORE SIMULATION PARAMETERS
+# =====================================================================
+HydroEXA.max_time          = 6
+HydroEXA.model             = "Roe"
+HydroEXA.log_verbosity = 0
+HydroEXA.cfl               = 0.5
+
+HydroEXA.h_grad_thresh     = 0.0075 0.01 0.0125 0.015
+HydroEXA.umag_grad_thresh  = 0.0075 0.01 0.0125 0.015
+HydroEXA.z_grad_thresh     = 0.0075 0.01 0.0125 0.015
+HydroEXA.mass_diag_freq    = 5
+
+# =====================================================================
+# BOUNDARY CONDITIONS
+# =====================================================================
+HydroEXA.lo_bc         =  1 0   # X_BC, Y_BC
+HydroEXA.hi_bc         =  1 0   # X_BC, Y_BC
+
+# =====================================================================
+# AMR RUNTIME ADAPTIVITY CONFIGURATION
+# =====================================================================
+amr.max_level              = 1
+amr.regrid_int             = 5
+amr.do_reflux              = 1
+amr.do_subcycle            = 1
+amr.blocking_factor        = 32
+amr.v                      = 1
+amr.n_error_buf            = 4
+
+amr.terrain_ref_lev        = 1
+
+amr.ref_ratio              = 2 2 2
+
+# =====================================================================
+# SYSTEM PARALLEL DATA / INPUT OUTPUT MANAGEMENT
+# ====================================================================
+io.chk_freq                = 10000
+io.plot_freq               = 1
+io.chk_type                = HDF5
+io.async_io                = 1
+
+io.input_file              = "RectangularDambreakDry.h5"
+io.plot_file = "outputs/roe/plt"
+io.chk_file                = "checkpoints/chk"

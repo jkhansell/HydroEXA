@@ -1,0 +1,14 @@
+# P2 gate B, polygon 0: vertical bar covering the WEST and EAST edges.
+#
+# Domain is 10 x 1.25 (see inputs_amr).  The bar spans x in [-1, 11] so it
+# clips both x edges, and y in [1e-6, 1.25 - 1e-6] so it stays strictly
+# inside in y: the south/north edges are NOT covered (their ghost-cell
+# tangential coordinates never fall in [0, 1e-6) at any sane resolution).
+#
+# Kind 1 = transmissive, matching the uniform x BC (lo_bc/hi_bc[0] = 1),
+# so a full run with this polygon must reproduce the uniform-BC run exactly.
+4
+-1.0     1.0e-6
+11.0     1.0e-6
+11.0     1.249999
+-1.0     1.249999

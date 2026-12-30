@@ -1,0 +1,188 @@
+# =============================================================================
+# serghei — circular dam break, JUBE GPU-memory variation workflow
+# =============================================================================
+# One job per grid resolution N. Each job runs serghei on one exclusive GPU
+# while sampling nvidia-smi memory.used every 50 ms.  The run is init-only
+# (simLength = 0) because serghei's peak GPU memory is reached during
+# initialisation and was verified identical to the full t=50 s run at N=4096.
+#
+#   uv run jube run jobsubs.yaml -t kabre-v100     # submit the sweep
+#   uv run jube result runs -a                     # build the table when done
+#
+# Edit "grid" below to change the N values. The blocking factor is reduced
+# automatically to the largest power of two dividing N / 2**terrain_ref_lev.
+# =============================================================================
+
+name: dambreakcircle_memory_serghei
+outpath: runs
+comment: serghei circular dam break - peak GPU memory vs grid resolution
+
+tags:
+  check_tags: kabre-v100|kabre-l40s|frontier|aurora|local
+  forced: True
+  tag:
+    - {name: kabre-v100, _: Kabre V100 (partition nukwa-v100)}
+    - {name: kabre-l40s, _: Kabre L40S (partition nukwa-l40s)}
+    - {name: frontier, _: OLCF Frontier (8 GCDs per node)}
+    - {name: aurora, _: ALCF Aurora (12 GCDs per node)}
+    - {name: local, _: local workstation (no batch scheduler)}
+
+parameterset:
+  # ---------------------------------------------------------------------------
+  # Sweep configuration
+  # ---------------------------------------------------------------------------
+  - name: case_set
+    parameter:
+      - {name: grid, type: int, _: "256,512,1024,2048,3072,4096,5120,6144,8192,10240,12288,14336,14848,15360,15872,16384"}
+      - {name: np, type: int, _: 1}
+      - {name: threads, type: int, _: 1}
+      - {name: blocking_factor, type: int, _: 128}
+      - {name: terrain_ref_lev, type: int, _: 2}
+      - {name: nodes, type: int, _: 1}
+
+  # ---------------------------------------------------------------------------
+  # Machine settings — one block per tag
+  # ---------------------------------------------------------------------------
+  - name: platform_set
+    parameter:
+      # ----- Kabre V100 + L40S
+      - {name: repo, tag: "kabre-v100|kabre-l40s", _: /data/jovillalobos/CFD/HydroEXA}
+      - {name: machine, tag: "kabre-v100|kabre-l40s", _: kabre.gpu}
+      - {name: exe, tag: "kabre-v100|kabre-l40s", _: tests/refcodes/serghei/install_gpu/bin/serghei}
+      - {name: account, tag: "kabre-v100|kabre-l40s", _: ""}
+      - {name: gres, tag: "kabre-v100|kabre-l40s", _: ""}
+      - {name: submit_cmd, tag: "kabre-v100|kabre-l40s", _: sbatch}
+      # ----- Kabre V100
+      - {name: partition, tag: kabre-v100, _: nukwa-v100}
+      # ----- Kabre L40S
+      - {name: partition, tag: kabre-l40s, _: nukwa-l40s}
+      # ----- OLCF Frontier
+      - {name: repo, tag: frontier, _: /ccs/proj/geo161/jkhansell/HydroEXA}
+      - {name: machine, tag: frontier, _: frontier.gpu}
+      - {name: exe, tag: frontier, _: tests/refcodes/serghei/install_gpu/bin/serghei}
+      - {name: partition, tag: frontier, _: batch}
+      - {name: account, tag: frontier, _: geo161}
+      - {name: gres, tag: frontier, _: gpu:1}
+      - {name: submit_cmd, tag: frontier, _: sbatch}
+      # ----- ALCF Aurora (needs a serghei build for Aurora)
+      - {name: repo, tag: aurora, _: /lus/flare/projects/PROJECT/USER/HydroEXA}
+      - {name: machine, tag: aurora, _: aurora.gpu}
+      - {name: exe, tag: aurora, _: tests/refcodes/serghei/install_gpu/bin/serghei}
+      - {name: partition, tag: aurora, _: prod}
+      - {name: account, tag: aurora, _: ""}
+      - {name: gres, tag: aurora, _: ""}
+      - {name: submit_cmd, tag: aurora, _: sbatch}
+      # ----- local workstation (run directly, no scheduler)
+      - {name: repo, tag: local, _: /home/jkhansell/Documents/HydroEXA/HydroEXACode}
+      - {name: machine, tag: local, _: ""}
+      - {name: exe, tag: local, _: tests/refcodes/serghei/install_gpu/bin/serghei}
+      - {name: partition, tag: local, _: ""}
+      - {name: account, tag: local, _: ""}
+      - {name: gres, tag: local, _: ""}
+      - {name: submit_cmd, tag: local, _: bash}
+
+  # ---------------------------------------------------------------------------
+  # Job configuration (machine independent)
+  # ---------------------------------------------------------------------------
+  - name: job_set
+    parameter:
+      - {name: job_file, _: run_Memory.slurm}
+      - {name: job_name, mode: python, _: '"sergheimem_" + "$grid"'}
+      - {name: walltime, _: "02:00:00"}
+      - {name: out_file, _: job.out}
+      - {name: err_file, _: job.err}
+      - {name: account_line, mode: python, _: '"#SBATCH --account=" + "$account" if "$account" else ""'}
+      - {name: gres_line, mode: python, _: '"#SBATCH --gres=" + "$gres" if "$gres" else ""'}
+
+# -----------------------------------------------------------------------------
+# Job script: copy run_Memory.slurm.in and fill in the placeholders
+# -----------------------------------------------------------------------------
+fileset:
+  name: files
+  copy: ${job_file}.in
+
+substituteset:
+  name: sub_job
+  iofile: {in: "${job_file}.in", out: $job_file}
+  sub:
+    - {source: "#JOB_NAME#", dest: $job_name}
+    - {source: "#PARTITION#", dest: $partition}
+    - {source: "#ACCOUNT_LINE#", dest: $account_line}
+    - {source: "#RES_LINE#", dest: $gres_line}
+    - {source: "#NODES#", dest: $nodes}
+    - {source: "#NTASKS_PER_NODE#", dest: $np}
+    - {source: "#WALLTIME#", dest: $walltime}
+    - {source: "#OUT_FILEPATH#", dest: $out_file}
+    - {source: "#ERROR_FILEPATH#", dest: $err_file}
+    - {source: "#REPO#", dest: $repo}
+    - {source: "#GRID#", dest: $grid}
+    - {source: "#NP#", dest: $np}
+    - {source: "#THREADS#", dest: $threads}
+    - {source: "#BF#", dest: $blocking_factor}
+    - {source: "#RL#", dest: $terrain_ref_lev}
+    - {source: "#MACHINE#", dest: $machine}
+    - {source: "#EXE#", dest: $exe}
+
+# -----------------------------------------------------------------------------
+# Execution: submit the job (no waiting; the job script does the rest)
+# -----------------------------------------------------------------------------
+step:
+  name: submit
+  use: [platform_set, case_set, job_set, files, sub_job]
+  do:
+    - _: $submit_cmd $job_file
+
+# -----------------------------------------------------------------------------
+# Result extraction (serghei stdout, ANSI colour codes stripped by the job)
+# -----------------------------------------------------------------------------
+patternset:
+  - name: serghei_log
+    pattern:
+      - {name: total_time, type: float, _: '^\[OK\] Time elapsed: $jube_pat_fp'}
+      - {name: init_time, type: float, _: '^\[OK\] Initialisation complete\. Initialisation time: $jube_pat_fp'}
+      - {name: ncells, type: int, _: '^\[OK\] Total physical computational cells: $jube_pat_int'}
+
+  - name: memory_log
+    pattern:
+      - {name: peak_gpu_mib, type: int, _: '^peak_gpu_mib : $jube_pat_int'}
+      - {name: bf_eff, type: int, _: '^bf_eff : $jube_pat_int'}
+
+  - name: jobid_pattern
+    pattern:
+      - {name: jobid, type: int, _: 'Submitted batch job $jube_pat_int'}
+
+  - name: job_status
+    pattern:
+      - {name: status, _: '$jube_pat_wrd'}
+
+analyser:
+  - name: bench_info
+    analyse:
+      step: submit
+      file:
+        - {use: serghei_log, _: log.txt}
+        - {use: memory_log, _: memory.txt}
+        - {use: jobid_pattern, _: stdout}
+        - {use: job_status, _: status.txt}
+
+result:
+  use: bench_info
+  table:
+    name: result
+    style: csv
+    sort: grid
+    column:
+      - jobid
+      - grid
+      - np
+      - threads
+      - blocking_factor
+      - bf_eff
+      - nodes
+      - partition
+      - machine
+      - peak_gpu_mib
+      - total_time
+      - init_time
+      - ncells
+      - status

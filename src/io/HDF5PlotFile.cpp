@@ -11,11 +11,14 @@
 #include <vector>
 
 // AMReX
+#include <AMReX_Config.H>
 #include <AMReX_PlotFileUtil.H>
 #include <AMReX_ParallelDescriptor.H>
 
 // Local
 #include <utils/Logging.H>
+
+#ifdef AMREX_USE_HDF5
 
 
 void WriteHDF5Plotfile(
@@ -52,6 +55,13 @@ void WriteHDF5Plotfile(
     int ncomp_U = U[0].nComp();
     int ncomp_Terrain = Terrain[0].nComp();
     int total_comps = ncomp_U + ncomp_Terrain;
+
+    for (int lev = 0; lev < num_active_levels; ++lev)
+    {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            U[lev].nComp() == ncomp_U && Terrain[lev].nComp() == ncomp_Terrain,
+            "HDF5 plotfile: component counts differ between levels.");
+    }
 
     amrex::Vector<std::string> varnames;
     varnames.push_back("h_fluid");
@@ -97,5 +107,24 @@ void WriteHDF5Plotfile(
         time,
         istep,
         ref_ratio,
-        compression);
+        compression.empty() ? "None@0" : compression);
 }
+
+#else  // !AMREX_USE_HDF5
+
+void WriteHDF5Plotfile(
+    const std::string&,
+    int,
+    amrex::Real,
+    const amrex::Vector<amrex::MultiFab>&,
+    const amrex::Vector<amrex::MultiFab>&,
+    const amrex::Vector<amrex::Geometry>&,
+    const amrex::Vector<amrex::IntVect>&,
+    int,
+    const std::string&)
+{
+    amrex::Abort("io.plot_type=hdf5 requires an AMReX built with "
+                 "AMReX_HDF5=ON (this binary was built without it).");
+}
+
+#endif // AMREX_USE_HDF5

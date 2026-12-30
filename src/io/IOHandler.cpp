@@ -17,6 +17,29 @@
 #include <io/HDF5PlotFile.H>
 #include <utils/Logging.H>
 
+#include <AMReX_Utility.H>
+
+namespace
+{
+    // AMReX's HDF5 writer does not create the parent of the plotfile prefix, and
+    // the native writer only does so as part of its own directory tree. Create it
+    // once for both formats so `io.plot_file = "outputs/run/plt"` works on a
+    // clean tree instead of aborting with "Couldn't open file".
+    void EnsurePlotfileDirectory(const std::string& prefix)
+    {
+        const auto pos = prefix.find_last_of("/\\");
+        if (pos == std::string::npos) return;
+
+        const std::string dir = prefix.substr(0, pos);
+        if (dir.empty()) return;
+
+        if (amrex::ParallelDescriptor::IOProcessor()) {
+            amrex::UtilCreateDirectory(dir, 0755);
+        }
+        amrex::ParallelDescriptor::Barrier();
+    }
+}
+
 void IOHandler::ReadHDF5Hyperslab(
     amrex::Array4<amrex::Real> const &arr,
     const amrex::Box &bx,
@@ -320,10 +343,13 @@ void IOHandler::WritePlotfile(
     const amrex::Vector<amrex::IntVect> &ref_ratio,
     int finest_level)
 {
+    EnsurePlotfileDirectory(plotfile_prefix);
+
     if (plotfile_writer_type == "hdf5") {
         WriteHDF5Plotfile(
             plotfile_prefix, iteration, time,
-            U, Terrain, geom, ref_ratio, finest_level);
+            U, Terrain, geom, ref_ratio, finest_level,
+            plotfile_compression);
     } else {
         WriteNativePlotfile(
             plotfile_prefix, iteration, time,

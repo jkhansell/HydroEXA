@@ -1,0 +1,14 @@
+# P2 gate B, polygon 1: horizontal bar covering the SOUTH and NORTH edges.
+#
+# The bar spans y in [-1, 2.25] so it clips both y edges, and x in
+# [1e-6, 10 - 1e-6] so it stays strictly inside in x: the west/east edges
+# are NOT covered (and polygon 0 covers them instead -- no edge is claimed
+# by two polygons).
+#
+# Kind 0 = reflective, matching the uniform y BC (lo_bc/hi_bc[1] = 0),
+# so a full run with both polygons must reproduce the uniform-BC run exactly.
+4
+1.0e-6   -1.0
+9.999999 -1.0
+9.999999  2.25
+1.0e-6    2.25

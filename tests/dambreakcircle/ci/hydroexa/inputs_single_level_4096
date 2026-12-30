@@ -1,0 +1,34 @@
+# =====================================================================
+# HYDROEXA CIRCULAR DAM BREAK — SINGLE LEVEL (4096×4096)
+# =====================================================================
+# Domain 1024 x 1024 m, 4096 x 4096 cells, flat bed, t = 0 -> 50 s.
+# dx = 0.25 m, dam radius = 256 m, height = 1 m (inner) / 0.5 m (outer).
+# =====================================================================
+HydroEXA.max_time          = 50.0 
+HydroEXA.model             = Roe
+HydroEXA.log_verbosity = 0
+HydroEXA.cfl               = 0.5
+
+# Boundary conditions, x y: 0 = reflective wall, 1 = transmissive (open).
+# Reflective walls on all four sides (closed basin), matching serghei.
+HydroEXA.lo_bc         =  0 0
+HydroEXA.hi_bc         =  0 0
+
+# AMR disabled (single level)
+amr.max_level              = 0
+amr.regrid_int             = 10
+amr.do_reflux              = 1
+amr.do_subcycle            = 1
+amr.blocking_factor        = 32
+amr.v                      = 1
+amr.terrain_ref_lev        = 0
+amr.ref_ratio              = 2
+
+# I/O
+io.chk_freq                = 10000
+io.plot_freq               = 0
+io.chk_type                = HDF5
+io.async_io                = 1
+io.input_file              = inputs/CircularDambreak_4096.h5
+io.plot_file               = outputs/single_level_4096/plt
+io.chk_file                = chk

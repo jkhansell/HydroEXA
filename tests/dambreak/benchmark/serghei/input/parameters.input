@@ -1,0 +1,13 @@
+// Input parameters for the serghei dambreak benchmark
+// Mirrors the HydroEXA dambreak test case (SWASHES benchmark)
+
+simLength  : 30.0      // How long to simulate (s) - matches HydroEXA.max_time
+cfl        : 0.5       // CFL value to use - matches HydroEXA.cfl
+outFreq    : 0.0       // Frequency for output in seconds
+obsFreq    : 0.0       // Frequency for observation output [s]
+parNx      : 1         // Number of parallel tasks in the x-direction
+parNy      : 1         // Number of parallel tasks in the y-direction
+outFormat  : NETCDF    // Output format: NETCDF or VTK
+BCtype     : PERIODIC  // Boundaries: TRANSMISSIVE, REFLECTIVE or PERIODIC
+// Note: HydroEXA uses transmissive (lo_bc=1 0, hi_bc=1 0) for X and reflective for Y
+// PERIODIC eliminates BC effects entirely (pure flux debugging)

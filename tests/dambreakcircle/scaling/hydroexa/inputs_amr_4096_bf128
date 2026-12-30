@@ -1,0 +1,45 @@
+# =====================================================================
+# HYDROEXA CIRCULAR DAM BREAK — BLOCKING-FACTOR SWEEP: bf = 128
+# =====================================================================
+# Reproduction of job 651129 (19.84 s).  Identical to inputs_amr_4096 on
+# every physics/AMR parameter except the three tuning knobs this sweep
+# varied, plus plot_freq = 0 (timing run):
+#
+#   amr.blocking_factor   = 128   (was 32 in the 25 s baseline)
+#   amr.grid_eff          = 0.85  (was 0.55)
+#   amr.max_grid_size     = 2048  (level-sized boxes)
+#   h/umag_grad_thresh    = 0.3 0.8 1.2
+#
+# 3 levels, terrain_ref_lev = 2 -> L0 = 1024 (dx = 1 m), finest 4096.
+# Reference: serghei uniform 4096^2 = 22.28 s on the same node setup.
+# =====================================================================
+HydroEXA.max_time          = 50.0
+HydroEXA.model             = Roe
+HydroEXA.log_verbosity     = 0
+HydroEXA.cfl               = 0.5
+
+HydroEXA.h_grad_thresh      = 0.3 0.8 1.2
+HydroEXA.umag_grad_thresh   = 0.3 0.8 1.2
+HydroEXA.z_grad_thresh      = 1.0 1.25 1.5
+
+HydroEXA.lo_bc         =  0 0
+HydroEXA.hi_bc         =  0 0
+
+amr.max_level              = 2
+amr.regrid_int             = 10
+amr.do_reflux              = 1
+amr.do_subcycle            = 1
+amr.blocking_factor        = 128
+amr.v                      = 1
+amr.terrain_ref_lev        = 2
+amr.ref_ratio              = 2 2
+amr.max_grid_size          = 2048
+amr.grid_eff               = 0.85
+
+io.chk_freq                = 10000
+io.plot_freq               = 0
+io.chk_type                = HDF5
+io.async_io                = 1
+io.input_file              = inputs/CircularDambreak_4096.h5
+io.plot_file               = outputs/amr_4096_bf128/plt
+io.chk_file                = chk
