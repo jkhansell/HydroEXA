@@ -33,9 +33,8 @@
  * source halves have to travel with the wave that carries them.
  *
  * The practical consequence is that the scheme is exact for a lake at rest only
- * to the extent the source decomposition is: ``HydrostaticRoe`` is the variant
- * that gets that property by construction.  Compare the two when a test fails
- * on a sloping bed.
+ * to the extent the source decomposition is, so a test that fails on a sloping
+ * bed should be checked against that decomposition first.
  */
 struct Roe : public BaseSolver<Roe> {
 
@@ -78,15 +77,12 @@ struct Roe : public BaseSolver<Roe> {
      * face ``F - S_minus``, and the flux registers must be given the same pair
      * rather than the bare ``F``.
      *
-     * \p U is non-const only because the kernel historically wrote the
-     * reconstructed depth back into it.  ``reconstruct_h_from_eta`` now does
-     * that over the grown tile, so the two writes in the kernel are
-     * self-assignments; that is the one difference from the hydrostatic
-     * solver's signature.
+     * Water depth ``h`` is reconstructed inline as ``max(0, Eta - terrain)``
+     * from the free surface, so no separate depth-rebuild pass is needed.
      *
      * \param face_box Nodal box of the faces to evaluate.
-     * \param U        State array (see above).
-     * \param Eta      Free surface, used to rebuild depth.
+     * \param U        State array (momenta in components 1, 2).
+     * \param Eta      Free surface, used to rebuild depth inline.
      * \param terrain  Bed elevation (component 0) and roughness (component 1).
      * \param F        [out] Physical flux, one set per face.
      * \param S_minus  [out] Right-going source half.
@@ -104,32 +100,6 @@ struct Roe : public BaseSolver<Roe> {
         amrex::Array4<amrex::Real> const& S_minus,
         amrex::Array4<amrex::Real> const& S_plus,
         const amrex::Real dt, const amrex::Real dx, const int dir
-    );
-
-    /**
-     * \brief Rebuild depth as ``max(0, eta - z)`` over a box.
-     *
-     * The conserved state stores depth, but the quantity that is continuous
-     * across a coarse-fine boundary is the free surface, so the ghost ring is
-     * filled with eta and depth is recomputed here.  Filling depth directly
-     * would carry the coarse level's depth onto a differently sloped fine bed,
-     * and ``eta_ghost = h_coarse + z_fine`` is not the lake surface -- a
-     * mismatch that shows up as a slow, spurious current.
-     *
-     * The box must include the ghosts the face stencil will read, otherwise the
-     * state is rebuilt only inside each tile and the faces at tile borders see
-     * a discontinuity that produces fluxes there.
-     *
-     * \param cell_box Cells and ghosts to overwrite.
-     * \param U        State array; component 0 is written.
-     * \param Eta      Free surface.
-     * \param terrain  Bed elevation.
-     */
-    void reconstruct_h_from_eta(
-        const amrex::Box& cell_box,
-        amrex::Array4<amrex::Real> const& U,
-        amrex::Array4<amrex::Real const> const& Eta,
-        amrex::Array4<amrex::Real const> const& terrain
     );
 
     /**

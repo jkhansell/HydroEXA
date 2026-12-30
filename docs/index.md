@@ -38,7 +38,7 @@ api/index
 
 | Path | Contents |
 |---|---|
-| `include/`, `src/` | C++ solver: `AmrMeshState` (AMR state machine), `solvers/` (CRTP interface + Roe / HydrostaticRoe), `io/`, `utils/` |
+| `include/`, `src/` | C++ solver: `AmrMeshState` (AMR state machine), `solvers/` (CRTP interface + Roe), `io/`, `utils/` |
 | `PyHydroEXA/src/pyhydroexa` | Python companion package: `preprocessing/`, `io/`, `analysis/`, `plotting/`, `audit/` |
 | `docs/` | this documentation tree |
 | `tests/` | end-to-end cases; `tests/dambreak/` is the scored SWASHES battery |

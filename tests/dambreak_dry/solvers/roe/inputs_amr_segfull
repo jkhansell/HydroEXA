@@ -1,0 +1,69 @@
+# =====================================================================
+# HYDROEXA — 2D Rectangular Dam Break — DRY-BED (Ritter) AMR variant
+# + full-edge polygon segments (P2 gate B)
+# =====================================================================
+# Byte-identical twin of inputs_amr with the uniform BC reproduced through
+# the polygon segment path instead: polygon 0 covers the west/east edges
+# with kind 1 (transmissive, = uniform x BC), polygon 1 covers the
+# south/north edges with kind 0 (reflective, = uniform y BC).  The two bars
+# are strictly inside in the tangential direction, so no edge is claimed by
+# both polygons; corner ghost cells fall back to the uniform FilccCell path
+# by design (plans/polygon-boundaries.md §4).
+#
+# Gate: outputs of this run must be byte-identical to the inputs_amr run
+# with the same binary (polygonbc/run_gates.sh).
+# =====================================================================
+
+# =====================================================================
+# HYDROEXA CORE SIMULATION PARAMETERS
+# =====================================================================
+HydroEXA.max_time          = 6
+HydroEXA.model             = "Roe"
+HydroEXA.log_verbosity = 0
+HydroEXA.cfl               = 0.5
+
+HydroEXA.h_grad_thresh     = 0.0075 0.01 0.0125 0.015
+HydroEXA.umag_grad_thresh  = 0.0075 0.01 0.0125 0.015
+HydroEXA.z_grad_thresh     = 0.0075 0.01 0.0125 0.015
+HydroEXA.mass_diag_freq    = 5
+
+# =====================================================================
+# BOUNDARY CONDITIONS
+# =====================================================================
+HydroEXA.lo_bc         =  1 0   # X_BC, Y_BC
+HydroEXA.hi_bc         =  1 0   # X_BC, Y_BC
+
+# Polygon segments (P2): same kinds as the uniform BCs above, applied to
+# every clipped edge part.  Vertex files live in polygonbc/ (paths are
+# relative to the test directory, which is where run.sh executes from).
+HydroEXA.bc_polygon_0 = "polygonbc/poly_x.txt"
+HydroEXA.bc_type_0    = 1
+HydroEXA.bc_polygon_1 = "polygonbc/poly_y.txt"
+HydroEXA.bc_type_1    = 0
+
+# =====================================================================
+# AMR RUNTIME ADAPTIVITY CONFIGURATION
+# =====================================================================
+amr.max_level              = 1
+amr.regrid_int             = 5
+amr.do_reflux              = 1
+amr.do_subcycle            = 1
+amr.blocking_factor        = 32
+amr.v                      = 1
+amr.n_error_buf            = 4
+
+amr.terrain_ref_lev        = 1
+
+amr.ref_ratio              = 2 2 2
+
+# =====================================================================
+# SYSTEM PARALLEL DATA / INPUT OUTPUT MANAGEMENT
+# =====================================================================
+io.chk_freq                = 10000
+io.plot_freq               = 1
+io.chk_type                = HDF5
+io.async_io                = 1
+
+io.input_file              = "RectangularDambreakDry.h5"
+io.plot_file = "outputs/roe/plt"
+io.chk_file                = "checkpoints/chk"

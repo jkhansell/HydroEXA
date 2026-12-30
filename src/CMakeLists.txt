@@ -134,6 +134,10 @@ if(DEFINED HDF5_ROOT)
 endif()
 find_package(HDF5 REQUIRED COMPONENTS C)
 
+# AMReX owns the HDF5 plotfile writer; without it, io.plot_type=hdf5 aborts at
+# runtime (src/io/HDF5PlotFile.cpp is compiled either way, guarded by AMREX_USE_HDF5).
+message(STATUS "AMReX HDF5 plotfiles: ${AMReX_HDF5}")
+
 # --- Filter libraries -------------------------------------------------------
 # HDF5's deflate filter calls zlib, but find_package(HDF5) reports only the
 # HDF5 libraries themselves: the autotools wrapper used to leak `-lz` through

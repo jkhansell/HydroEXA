@@ -1,7 +1,11 @@
 #include <AMReX_ParmParse.H>
 #include <HydroEXA.H>
 #include <utils/Logging.H>
+#include <algorithm>
+#include <cctype>
 #include <iomanip>
+#include <string>
+#include <utility>
 
 HydroEXA::HydroEXA() {
     ReadParameters();
@@ -20,7 +24,37 @@ void HydroEXA::ReadParameters() {
         
         pp.query("input_file", io_params.input_file);  // HDF5 file containing initial conditions (e.g., DEM)
         pp.query("plot_file", io_params.plot_file);
+        pp.query("plot_type", io_params.plot_type);              // native | hdf5
+        pp.query("plot_compression", io_params.plot_compression); // HDF5 only
         pp.query("chk_file", io_params.chk_file);
+
+        // Validate at parse time: a typo must fail at startup, not after an hour.
+        std::string plot_type = io_params.plot_type;
+        std::transform(plot_type.begin(), plot_type.end(), plot_type.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (plot_type != "native" && plot_type != "hdf5") {
+            amrex::Abort("io.plot_type must be \"native\" or \"hdf5\" (got \""
+                         + io_params.plot_type + "\")");
+        }
+        io_params.plot_type = plot_type;
+
+        if (plot_type == "hdf5") {
+            if (io_params.plot_compression.empty()) {
+                io_params.plot_compression = "None@0";
+            }
+            const std::string& c = io_params.plot_compression;
+            const bool is_none = c == "None@0";
+            const bool is_zlib = c.rfind("ZLIB@", 0) == 0 && c.size() == 6
+                                 && c[5] >= '1' && c[5] <= '9';
+            if (!is_none && !is_zlib) {
+                amrex::Abort("io.plot_compression: only \"None@0\" and \"ZLIB@1\"..."
+                             "\"ZLIB@9\" are available in this build (got \"" + c + "\")");
+            }
+            if (io_params.async_io) {
+                LOG_WARN("io.async_io has no effect with io.plot_type=hdf5; "
+                         "HDF5 output is synchronous in this build.");
+            }
+        }
         
         // AMReX native checkpoint file
         pp.query("restart", io_params.restart_chkfile);
@@ -77,6 +111,29 @@ void HydroEXA::ReadParameters() {
                 physics_params.bc_params.hi_bc[i] = hi_bc_tmp[i];
             }
         }
+
+        // Polygon boundary conditions (P2): bc_polygon_<n> vertex files, each
+        // with its own bc_type_<n> / bc_value_<n>.  Scanned upward from 0
+        // until the key is absent; the vertex files are read later, at map
+        // build time, so a bad path aborts at startup rather than mid-run.
+        for (int npoly = 0; ; ++npoly) {
+            PolygonBCInput pbc;
+            const std::string path_key = "bc_polygon_" + std::to_string(npoly);
+            if (!pp.query(path_key.c_str(), pbc.path)) { break; }
+
+            pp.query("bc_type_" + std::to_string(npoly), pbc.kind);
+            pp.query("bc_value_" + std::to_string(npoly), pbc.value);
+
+            if (pbc.kind < 0 || pbc.kind > 2) {
+                amrex::Abort("HydroEXA.bc_type_" + std::to_string(npoly) +
+                             " must be 0 (reflective), 1 (transmissive) or 2 (fixed h); got " +
+                             std::to_string(pbc.kind));
+            }
+            if (static_cast<int>(physics_params.polygon_bcs.size()) >= 64) {
+                amrex::Abort("at most 64 HydroEXA.bc_polygon_<n> entries are supported");
+            }
+            physics_params.polygon_bcs.push_back(std::move(pbc));
+        }
     }
 }
 
@@ -87,6 +144,7 @@ void HydroEXA::Initialize()
     IO = std::make_shared<IOHandler>(io_params.input_file);
     IO->SetPlotfilePrefix(io_params.plot_file);
     IO->SetPlotfileWriterType(io_params.plot_type);
+    IO->SetPlotfileCompression(io_params.plot_compression);
 
     HDF5SpatialMetadata metadata;
     IO->ReadHDF5Metadata("terrain", metadata);

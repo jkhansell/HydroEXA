@@ -165,6 +165,12 @@ void AmrMeshState::FluidMapStaticToDynamic(int lev)
             // Momenta: prolongate comps 1..ncomp_U-1 of the static fluid
             HydroPhysBC cphysbc(static_geom, U_bcs);
             HydroPhysBC fphysbc(amr_geom,    U_bcs);
+            // Polygon segments (P2) keep the one-off mapping fill consistent
+            // with the cached per-level fillers on clipped edge parts.
+            if (m_segmap.nseg > 0) {
+                cphysbc.set_segments(m_segmap);
+                fphysbc.set_segments(m_segmap);
+            }
             amrex::InterpFromCoarseLevel(amr_mf, dummy_time, *StaticFluid, 1, 1, ncomp_U - 1,
                                          static_geom, amr_geom,
                                          cphysbc, 1, fphysbc, 1, ratio,
@@ -174,6 +180,10 @@ void AmrMeshState::FluidMapStaticToDynamic(int lev)
             amrex::MultiFab eta_f(amr_mf.boxArray(), amr_mf.DistributionMap(), 1, ngrow_U);
             HydroPhysBC cphysbc_eta(static_geom, Eta_bcs);
             HydroPhysBC fphysbc_eta(amr_geom,    Eta_bcs);
+            if (m_segmap.nseg > 0) {
+                cphysbc_eta.set_segments(m_segmap);
+                fphysbc_eta.set_segments(m_segmap);
+            }
             amrex::InterpFromCoarseLevel(eta_f, dummy_time, eta_s, 0, 0, 1,
                                          static_geom, amr_geom,
                                          cphysbc_eta, 0, fphysbc_eta, 0, ratio,
@@ -245,9 +255,7 @@ void AmrMeshState::MakeNewLevelFromScratch(int lev, amrex::Real time,
     FluidMapStaticToDynamic(lev);
     ComputeEta(lev, false);
 
-    U_physbc[lev].define(geom[lev], U_bcs);
-    Terrain_physbc[lev].define(geom[lev], Terrain_bcs);
-    Eta_physbc[lev].define(geom[lev], Eta_bcs);
+    DefinePhysBCs(lev, geom[lev]);
 
     // Recompute h = max(0, eta - z) from the live free surface.
     // FluidMapStaticToDynamic and TerrainMapStaticToDynamic use different
@@ -426,9 +434,7 @@ void AmrMeshState::MakeNewLevelFromCoarse(int lev, amrex::Real time,
     DynamicTerrain[lev].define(ba, dm, ncomp_Terrain, ngrow_Terrain);
     terrain_ghosts_valid[lev] = 0;   // new boxes: the ghost ring must be refilled
 
-    U_physbc[lev].define(geom[lev], U_bcs);
-    Terrain_physbc[lev].define(geom[lev], Terrain_bcs);
-    Eta_physbc[lev].define(geom[lev], Eta_bcs);
+    DefinePhysBCs(lev, geom[lev]);
 
     // We use our terrain static representation
     TerrainMapStaticToDynamic(lev, DynamicTerrain[lev]);
@@ -538,9 +544,7 @@ void AmrMeshState::RemakeLevel(int lev, amrex::Real time, const amrex::BoxArray&
     amrex::MultiFab new_EtaScratchNew(ba, dm, 1, ngrow_U);
     amrex::MultiFab new_DT(ba, dm, ncomp_Terrain, ngrow_Terrain);
     
-    U_physbc[lev].define(geom[lev], U_bcs);
-    Terrain_physbc[lev].define(geom[lev], Terrain_bcs);
-    Eta_physbc[lev].define(geom[lev], Eta_bcs);
+    DefinePhysBCs(lev, geom[lev]);
 
     TerrainMapStaticToDynamic(lev, new_DT);
 

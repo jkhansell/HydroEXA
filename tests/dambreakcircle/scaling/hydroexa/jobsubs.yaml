@@ -1,0 +1,250 @@
+# =============================================================================
+# HydroEXA — circular dam break, JUBE workflow
+# =============================================================================
+# Strong-scaling benchmark for the self-contained scaling/hydroexa data.
+# The workflow lives under tests/dambreakcircle/scaling/hydroexa and owns its
+# local runner/generator copies, configs, inputs/ cache and outputs/. Every
+# parameter point submits one SLURM job whose script is fully self-contained
+# (input resolution, HDF5 generation, launch); the solver log is copied back
+# into the JUBE work directory so the result table can be built afterwards.
+#
+#   uv run jube run jobsubs.yaml -t kabre-v100     # submit the whole sweep
+#   uv run jube result runs -a                     # build the table when done
+#
+# The benchmark sweep is
+#   case   : single_level_4096 | amr_4096
+#   config : cpu (full CPU node) | gpu (1 rank) | gpu-node (1 rank per GPU)
+#
+# Everything machine dependent lives in the "platform_set" parameterset and is
+# selected with the tag given by -t. To add a machine, add one line to "tags"
+# and a block of tag-filtered parameters to "platform_set".
+# =============================================================================
+
+name: dambreakcircle
+outpath: runs
+comment: HydroEXA circular dam break - strong scaling (CPU, 1 GPU, full GPU node)
+
+tags:
+  check_tags: kabre-v100|kabre-l40s|frontier|aurora|local
+  forced: True
+  tag:
+    - {name: kabre-v100, _: Kabre V100 (partition nukwa-v100) + KURA CPU nodes}
+    - {name: kabre-l40s, _: Kabre L40S (partition nukwa-l40s) + KURA CPU nodes}
+    - {name: frontier, _: OLCF Frontier (8 GCDs per node)}
+    - {name: aurora, _: ALCF Aurora (12 GCDs per node)}
+    - {name: local, _: local workstation (no batch scheduler)}
+
+parameterset:
+  # ---------------------------------------------------------------------------
+  # Benchmark configuration
+  # ---------------------------------------------------------------------------
+  - name: case_set
+    parameter:
+      - {name: case, _: "single_level_4096,amr_4096"}
+      - {name: solver, _: roe}
+      # grid resolution encoded in the case name (=> CircularDambreak_<grid>.h5)
+      - {name: grid, mode: python, type: int, _: "int('$case'.split('_')[-1])"}
+
+  # ---------------------------------------------------------------------------
+  # Execution configuration (the actual scaling sweep)
+  #   cpu      : CPU build, one rank per core, one full CPU node
+  #   gpu      : GPU build, one rank (one GPU / GCD)
+  #   gpu-node : GPU build, one rank per GPU / GCD, one full GPU node
+  # ---------------------------------------------------------------------------
+  - name: run_set
+    parameter:
+      - {name: config, type: int, _: "0,1,2"}
+      - {name: run, mode: python, _: '["cpu", "gpu", "gpu-node"][$config]'}
+      - {name: np, mode: python, type: int, _: "[$cpus_per_node, 1, $gpus_per_node][$config]"}
+      - {name: ppn, mode: python, type: int, _: "[$cpus_per_node, $gpus_per_node, $gpus_per_node][$config]"}
+      - {name: machine, mode: python, _: '["$machine_cpu", "$machine_gpu", "$machine_gpu"][$config]'}
+      - {name: exe, mode: python, _: '["$exe_cpu", "$exe_gpu", "$exe_gpu"][$config]'}
+      - {name: partition, mode: python, _: '["$partition_cpu", "$partition_gpu", "$partition_gpu"][$config]'}
+      - {name: nodes, mode: python, type: int, _: "($np + $ppn - 1) // $ppn"}
+      - {name: ntasks_per_node, mode: python, type: int, _: "min($np, $ppn)"}
+      - {name: omp_threads, mode: python, type: int, _: "1 if $config == 0 else max(1, $cores_per_node // $ntasks_per_node)"}
+
+  # ---------------------------------------------------------------------------
+  # Machine settings — one block per tag
+  #
+  #   repo             checkout on the target machine
+  #   machine_gpu/cpu  profile from machines/ (toolchain, modules)
+  #   exe_gpu/cpu      solver binary, absolute or relative to repo
+  #   partition_gpu/cpu  SLURM partition
+  #   gpus_per_node    GPUs/GCDs per node — the "full node" GPU config
+  #   cores_per_node   CPU cores of the GPU nodes (OMP threads)
+  #   cpus_per_node    CPU cores of the CPU nodes (the CPU config size)
+  #   account          SLURM account ("" = no --account line)
+  #   gres             SLURM --gres value, e.g. gpu:8 ("" = no --gres line)
+  #   submit_cmd       sbatch, or bash for a machine without a scheduler
+  # ---------------------------------------------------------------------------
+  - name: platform_set
+    parameter:
+      # ----- Kabre V100 + KURA CPU (shared by both Kabre tags)
+      - {name: repo, tag: "kabre-v100|kabre-l40s", _: /data/jovillalobos/CFD/HydroEXA}
+      - {name: machine_cpu, tag: "kabre-v100|kabre-l40s", _: kabreKURA.cpu}
+      - {name: exe_cpu, tag: "kabre-v100|kabre-l40s", _: install/kabreKURA-cpu-double/bin/HydroEXA}
+      - {name: partition_cpu, tag: "kabre-v100|kabre-l40s", _: kura}
+      - {name: cpus_per_node, tag: "kabre-v100|kabre-l40s", type: int, _: 40}
+      - {name: account, tag: "kabre-v100|kabre-l40s", _: ""}
+      - {name: gres, tag: "kabre-v100|kabre-l40s", _: ""}
+      - {name: submit_cmd, tag: "kabre-v100|kabre-l40s", _: sbatch}
+      # ----- Kabre V100
+      - {name: machine_gpu, tag: kabre-v100, _: kabreV100.gpu}
+      - {name: exe_gpu, tag: kabre-v100, _: install/kabreV100-gpu-double/bin/HydroEXA}
+      - {name: partition_gpu, tag: kabre-v100, _: nukwa-v100}
+      - {name: gpus_per_node, tag: kabre-v100, type: int, _: 4}
+      - {name: cores_per_node, tag: kabre-v100, type: int, _: 24}
+      # ----- Kabre L40S
+      - {name: machine_gpu, tag: kabre-l40s, _: kabreL40S.gpu}
+      - {name: exe_gpu, tag: kabre-l40s, _: install/kabreL40S-gpu-double/bin/HydroEXA}
+      - {name: partition_gpu, tag: kabre-l40s, _: nukwa-l40s}
+      - {name: gpus_per_node, tag: kabre-l40s, type: int, _: 4}
+      - {name: cores_per_node, tag: kabre-l40s, type: int, _: 20}
+      # ----- OLCF Frontier (8 GCDs per node)
+      - {name: repo, tag: frontier, _: /ccs/proj/geo161/jkhansell/HydroEXA}
+      - {name: machine_gpu, tag: frontier, _: frontier.gpu}
+      - {name: machine_cpu, tag: frontier, _: frontier.cpu}
+      - {name: exe_gpu, tag: frontier, _: install/frontier-gpu-double/bin/HydroEXA}
+      - {name: exe_cpu, tag: frontier, _: install/frontier-cpu-double/bin/HydroEXA}
+      - {name: partition_gpu, tag: frontier, _: batch}
+      - {name: partition_cpu, tag: frontier, _: batch}
+      - {name: gpus_per_node, tag: frontier, type: int, _: 8}
+      - {name: cores_per_node, tag: frontier, type: int, _: 64}
+      - {name: cpus_per_node, tag: frontier, type: int, _: 64}
+      - {name: account, tag: frontier, _: geo161}
+      - {name: gres, tag: frontier, mode: python, _: '"gpu:" + "$gpus_per_node"'}
+      - {name: submit_cmd, tag: frontier, _: sbatch}
+      # ----- ALCF Aurora (12 GCDs per node; needs machines/aurora.* + preset)
+      - {name: repo, tag: aurora, _: /lus/flare/projects/PROJECT/USER/HydroEXA}
+      - {name: machine_gpu, tag: aurora, _: aurora.gpu}
+      - {name: machine_cpu, tag: aurora, _: aurora.gpu}
+      - {name: exe_gpu, tag: aurora, _: install/aurora-gpu-double/bin/HydroEXA}
+      - {name: exe_cpu, tag: aurora, _: install/aurora-gpu-double/bin/HydroEXA}
+      - {name: partition_gpu, tag: aurora, _: prod}
+      - {name: partition_cpu, tag: aurora, _: prod}
+      - {name: gpus_per_node, tag: aurora, type: int, _: 12}
+      - {name: cores_per_node, tag: aurora, type: int, _: 104}
+      - {name: cpus_per_node, tag: aurora, type: int, _: 104}
+      - {name: account, tag: aurora, _: ""}
+      - {name: gres, tag: aurora, _: ""}
+      - {name: submit_cmd, tag: aurora, _: sbatch}
+      # ----- local workstation (run directly, no scheduler)
+      - {name: repo, tag: local, _: /home/jkhansell/Documents/HydroEXA/HydroEXACode}
+      - {name: machine_gpu, tag: local, _: local.gpu}
+      - {name: machine_cpu, tag: local, _: local.cpu}
+      - {name: exe_gpu, tag: local, _: install/local-gpu-double/bin/HydroEXA}
+      - {name: exe_cpu, tag: local, _: install/local-cpu-double/bin/HydroEXA}
+      - {name: partition_gpu, tag: local, _: ""}
+      - {name: partition_cpu, tag: local, _: ""}
+      - {name: gpus_per_node, tag: local, type: int, _: 1}
+      - {name: cores_per_node, tag: local, type: int, _: 12}
+      - {name: cpus_per_node, tag: local, type: int, _: 12}
+      - {name: account, tag: local, _: ""}
+      - {name: gres, tag: local, _: ""}
+      - {name: submit_cmd, tag: local, _: bash}
+
+  # ---------------------------------------------------------------------------
+  # Job configuration (machine independent)
+  # ---------------------------------------------------------------------------
+  - name: job_set
+    parameter:
+      - {name: job_file, _: run_DamBreak.slurm}
+      - {name: job_name, mode: python, _: '"hx_" + "$case" + "_" + "$run"'}
+      - {name: walltime, _: "04:00:00"}
+      - {name: out_file, _: job.out}
+      - {name: err_file, _: job.err}
+      - {name: account_line, mode: python, _: '"#SBATCH --account=" + "$account" if "$account" else ""'}
+      - {name: gres_line, mode: python, _: '"#SBATCH --gres=" + "$gres" if "$gres" else ""'}
+
+# -----------------------------------------------------------------------------
+# Job script: copy run_DamBreak.slurm.in and fill in the placeholders
+# -----------------------------------------------------------------------------
+fileset:
+  name: files
+  copy: ${job_file}.in
+
+substituteset:
+  name: sub_job
+  iofile: {in: "${job_file}.in", out: $job_file}
+  sub:
+    - {source: "#JOB_NAME#", dest: $job_name}
+    - {source: "#PARTITION#", dest: $partition}
+    - {source: "#ACCOUNT_LINE#", dest: $account_line}
+    - {source: "#RES_LINE#", dest: $gres_line}
+    - {source: "#NODES#", dest: $nodes}
+    - {source: "#NTASKS_PER_NODE#", dest: $ntasks_per_node}
+    - {source: "#OMP_THREADS#", dest: $omp_threads}
+    - {source: "#WALLTIME#", dest: $walltime}
+    - {source: "#OUT_FILEPATH#", dest: $out_file}
+    - {source: "#ERROR_FILEPATH#", dest: $err_file}
+    - {source: "#REPO#", dest: $repo}
+    - {source: "#CASE#", dest: $case}
+    - {source: "#SOLVER#", dest: $solver}
+    - {source: "#GRID#", dest: $grid}
+    - {source: "#NP#", dest: $np}
+    - {source: "#MACHINE#", dest: $machine}
+    - {source: "#EXE#", dest: $exe}
+
+# -----------------------------------------------------------------------------
+# Execution: submit the job (no waiting; the job script does the rest)
+# -----------------------------------------------------------------------------
+step:
+  name: submit
+  use: [platform_set, case_set, run_set, job_set, files, sub_job]
+  do:
+    - _: $submit_cmd $job_file
+
+# -----------------------------------------------------------------------------
+# Result extraction
+# -----------------------------------------------------------------------------
+patternset:
+  - name: hydroexa_log
+    pattern:
+      - {name: total_time, type: float, _: '^Total Time: $jube_pat_fp'}
+      - {name: sim_end_time, type: float, _: '^Simulation complete: t = $jube_pat_fp'}
+      - {name: nsteps, type: int, _: '^Simulation complete: t = .* \($jube_pat_int coarse steps\)'}
+      - {name: initial_mass, type: float, _: '^\[Initial\] mass=$jube_pat_fp'}
+      - {name: log_mpi_procs, type: int, _: '^MPI initialized with $jube_pat_int MPI processes'}
+      - {name: log_omp_threads, type: int, _: '^OMP initialized with $jube_pat_int OMP threads'}
+      - {name: gpus_visible, type: int, _: '^CUDA initialized with $jube_pat_int device'}
+
+  - name: jobid_pattern
+    pattern:
+      - {name: jobid, type: int, _: 'Submitted batch job $jube_pat_int'}
+
+  - name: job_status
+    pattern:
+      - {name: status, _: '$jube_pat_wrd'}
+
+analyser:
+  - name: bench_info
+    analyse:
+      step: submit
+      file:
+        - {use: hydroexa_log, _: log.txt}
+        - {use: jobid_pattern, _: stdout}
+        - {use: job_status, _: status.txt}
+
+result:
+  use: bench_info
+  table:
+    name: result
+    style: csv
+    sort: case, run
+    column:
+      - jobid
+      - case
+      - run
+      - np
+      - nodes
+      - partition
+      - machine
+      - total_time
+      - sim_end_time
+      - nsteps
+      - log_mpi_procs
+      - log_omp_threads
+      - gpus_visible
+      - initial_mass
+      - status

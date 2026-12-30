@@ -14,7 +14,6 @@
 // Include concrete solvers (or forward declare them if preferred, but since they
 // no longer depend on AmrMeshState, they can be directly included safely)
 #include <solvers/Roe.H>
-#include <solvers/HydrostaticRoe.H>
 
 /**
  * \file SolverVariant.H
@@ -45,7 +44,7 @@
 class SolverVariant {
 public:
     /// Concrete solvers this build can switch between.
-    using SolverType = std::variant<std::monostate, Roe, HydrostaticRoe>;
+    using SolverType = std::variant<std::monostate, Roe>;
 
     // Constructors
     /// Construct with no solver; every method throws until one is assigned.
@@ -53,7 +52,7 @@ public:
 
     /**
      * \brief Take ownership of a concrete solver.
-     * \param solver A \c Roe or \c HydrostaticRoe, by value or reference.
+     * \param solver A \c Roe, by value or reference.
      *
      * Implicit, so ``solver = Roe{};`` works in the initialisation code.
      */

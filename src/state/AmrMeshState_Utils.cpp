@@ -3,6 +3,8 @@
 #include <utils/Logging.H>
 #include <AMReX_Algorithm.H>   // amrex::almostEqual
 #include <limits>
+#include <memory>
+#include <sstream>
 
 
 void AmrMeshState::GetTerrainData(int lev, amrex::Real time, amrex::Vector<amrex::MultiFab*>& data, amrex::Vector<amrex::Real>& datatime) {
@@ -238,12 +240,26 @@ void AmrMeshState::ComputeMassDiagnostics(amrex::Real time, int iteration)
         const amrex::Real dy = g.CellSize(1);
         const amrex::Real dA = dx * dy;
 
+        // A coarse level still stores its full grid, including cells that
+        // have finer children.  Skip those covered cells so the totals are a
+        // composite integral (each physical cell counted once) rather than a
+        // sum over overlapping levels.
+        const bool has_fine = (lev < finestLevel() && !grids[lev + 1].empty());
+        std::unique_ptr<amrex::iMultiFab> fine_mask;
+        if (has_fine) {
+            fine_mask = std::make_unique<amrex::iMultiFab>(
+                amrex::makeFineMask(U_new[lev], grids[lev + 1], refRatio(lev), 0, 1));
+        }
+
         // Accumulate over all boxes at this level
         for (amrex::MFIter mfi(U_new[lev], amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi)
         {
             const amrex::Box& vb = mfi.validbox();
             const auto u_arr        = U_new[lev].array(mfi);
             const auto terrain_arr  = DynamicTerrain[lev].array(mfi);
+            const auto mask_arr     = has_fine
+                ? fine_mask->const_array(mfi)
+                : amrex::Array4<int const>();
 
             using ReduceTuple = amrex::GpuTuple<
                 amrex::Real,   // mass
@@ -271,6 +287,7 @@ void AmrMeshState::ComputeMassDiagnostics(amrex::Real time, int iteration)
                 amrex::Real hu = u_arr(i, j, k, 1);          // x-momentum
                 amrex::Real hv = u_arr(i, j, k, 2);          // y-momentum
                 int is_nodata = (terrain_arr(i, j, k, 1) == nodata_val) ? 1 : 0;
+                int covered   = has_fine ? mask_arr(i, j, k) : 0;
 
                 amrex::Real s_mass = 0.0;
                 amrex::Real s_mx   = 0.0;
@@ -278,7 +295,7 @@ void AmrMeshState::ComputeMassDiagnostics(amrex::Real time, int iteration)
                 amrex::Real s_ke   = 0.0;
                 amrex::Real min_h  = std::numeric_limits<amrex::Real>::max();
 
-                if (is_nodata == 0 && h > 0.0) {
+                if (covered == 0 && is_nodata == 0 && h > 0.0) {
                     s_mass = h * dA;
                     s_mx   = hu * dA;
                     s_my   = hv * dA;
@@ -290,10 +307,10 @@ void AmrMeshState::ComputeMassDiagnostics(amrex::Real time, int iteration)
             });
 
             auto result = reduce_data.value();
-            local_stats[lev].mass     = amrex::get<0>(result);
-            local_stats[lev].mom_x    = amrex::get<1>(result);
-            local_stats[lev].mom_y    = amrex::get<2>(result);
-            local_stats[lev].ke       = amrex::get<3>(result);
+            local_stats[lev].mass     += amrex::get<0>(result);
+            local_stats[lev].mom_x    += amrex::get<1>(result);
+            local_stats[lev].mom_y    += amrex::get<2>(result);
+            local_stats[lev].ke       += amrex::get<3>(result);
             local_stats[lev].min_h    = amrex::min(local_stats[lev].min_h, amrex::get<4>(result));
         }
     }
@@ -328,16 +345,29 @@ void AmrMeshState::ComputeMassDiagnostics(amrex::Real time, int iteration)
                          << "  KE=" << tot_ke
                          << "  min_h=" << g_min_h;
 
-        // Report conservation error if initial values are stored
+        // Report conservation error if initial values are stored.  Momentum
+        // and kinetic energy start at exactly zero for a fluid at rest; a
+        // percentage against a zero baseline is inf/nan, so those components
+        // are reported as absolute changes when the baseline vanishes.
         if (initial_mass_stored && tot_mass > 0.0) {
-            amrex::Real err_mass = (tot_mass  - initial_mass)  / initial_mass  * 100.0;
-            amrex::Real err_mx   = (tot_mx   - initial_mom_x) / initial_mom_x * 100.0;
-            amrex::Real err_my   = (tot_my   - initial_mom_y) / initial_mom_y * 100.0;
-            amrex::Real err_ke   = (tot_ke   - initial_ke)    / initial_ke    * 100.0;
+            constexpr amrex::Real baseline_tol = 1.0e-12;
+            const amrex::Real err_mass = (tot_mass - initial_mass) / initial_mass * 100.0;
+
+            auto format_change = [baseline_tol](amrex::Real now, amrex::Real base) {
+                std::ostringstream os;
+                os.precision(10);
+                if (std::abs(base) > baseline_tol) {
+                    os << (now - base) / base * 100.0 << "%";
+                } else {
+                    os << (now - base) << "(abs)";
+                }
+                return os.str();
+            };
+
             LOG_STREAM(INFO) << "[Conservation error] dMass=" << err_mass << "%"
-                             << "  dPx=" << err_mx << "%"
-                             << "  dPy=" << err_my << "%"
-                             << "  dKE=" << err_ke << "%";
+                             << "  dPx=" << format_change(tot_mx, initial_mom_x)
+                             << "  dPy=" << format_change(tot_my, initial_mom_y)
+                             << "  dKE=" << format_change(tot_ke, initial_ke);
         }
     }
 }
@@ -371,11 +401,23 @@ void AmrMeshState::StoreInitialMassMomentum()
         const amrex::Real dy = g.CellSize(1);
         const amrex::Real dA = dx * dy;
 
+        // Match ComputeMassDiagnostics: count only cells not covered by the
+        // next finer level so the baseline is the composite integral.
+        const bool has_fine = (lev < finestLevel() && !grids[lev + 1].empty());
+        std::unique_ptr<amrex::iMultiFab> fine_mask;
+        if (has_fine) {
+            fine_mask = std::make_unique<amrex::iMultiFab>(
+                amrex::makeFineMask(U_new[lev], grids[lev + 1], refRatio(lev), 0, 1));
+        }
+
         for (amrex::MFIter mfi(U_new[lev], amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi)
         {
             const amrex::Box& vb = mfi.validbox();
             const auto u_arr     = U_new[lev].array(mfi);
             const auto terrain_arr = DynamicTerrain[lev].array(mfi);
+            const auto mask_arr  = has_fine
+                ? fine_mask->const_array(mfi)
+                : amrex::Array4<int const>();
 
             using ReduceTuple = amrex::GpuTuple<
                 amrex::Real, amrex::Real, amrex::Real, amrex::Real
@@ -396,13 +438,14 @@ void AmrMeshState::StoreInitialMassMomentum()
                 amrex::Real hu = u_arr(i, j, k, 1);
                 amrex::Real hv = u_arr(i, j, k, 2);
                 int is_nodata = (terrain_arr(i, j, k, 1) == nodata_val) ? 1 : 0;
+                int covered   = has_fine ? mask_arr(i, j, k) : 0;
 
                 amrex::Real s_mass = 0.0;
                 amrex::Real s_mx   = 0.0;
                 amrex::Real s_my   = 0.0;
                 amrex::Real s_ke   = 0.0;
 
-                if (is_nodata == 0 && h > 0.0) {
+                if (covered == 0 && is_nodata == 0 && h > 0.0) {
                     s_mass = h * dA;
                     s_mx   = hu * dA;
                     s_my   = hv * dA;
@@ -413,10 +456,10 @@ void AmrMeshState::StoreInitialMassMomentum()
             });
 
             auto result = reduce_data.value();
-            local_stats[lev].mass = amrex::get<0>(result);
-            local_stats[lev].mom_x = amrex::get<1>(result);
-            local_stats[lev].mom_y = amrex::get<2>(result);
-            local_stats[lev].ke   = amrex::get<3>(result);
+            local_stats[lev].mass += amrex::get<0>(result);
+            local_stats[lev].mom_x += amrex::get<1>(result);
+            local_stats[lev].mom_y += amrex::get<2>(result);
+            local_stats[lev].ke   += amrex::get<3>(result);
         }
     }
 

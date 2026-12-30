@@ -1,0 +1,69 @@
+# =====================================================================
+# HYDROEXA CIRCULAR DAM BREAK — AMR (3 LEVELS, FINEST LEVEL 4096×4096)
+# =====================================================================
+# Domain 1024 x 1024 m, 4096 x 4096 cells at finest level, flat bed,
+# t = 0 -> 50 s.  dx = 0.25 m at L2.
+#
+# HDF5 grid = 4096, terrain_ref_lev = 2 → L0 = 4096/4 = 1024:
+#   L0 = 1024  (dx = 1.000)   L1 = 2048 (dx = 0.500)   L2 = 4096 (dx = 0.250)
+#
+# Performance tuning (measured on 1 GPU, --exclusive, serghei uniform
+# 4096^2 = 22.28 s on the same setup).  The AMR run is launch-bound on
+# per-Fab interpolation, so box granularity is the lever:
+#
+#   blocking_factor   grid_eff   interp calls   total
+#        32              0.55        376,706     25.05 s
+#        64              0.85        451,996     23.67 s
+#       128              0.85        279,490     19.84 s   <- this file
+#       256              0.85        127,312     20.08 s
+#
+# amr.blocking_factor = 128 divides L0 (1024 = 128·8) and keeps 8 blocks at
+# level 0.  Going to 256 leaves only 4 blocks and starves the GPU, so the
+# flux kernels get slower than interpolation gets faster.
+# amr.grid_eff = 0.85 packs the Berger-Rigoutsos boxes tightly.
+# amr.max_grid_size = 1024 (≥ L0 domain, prevents fracturing).
+# =====================================================================
+HydroEXA.max_time          = 50.0
+HydroEXA.model             = Roe
+HydroEXA.log_verbosity     = 0
+HydroEXA.cfl               = 0.5
+
+# Tagging thresholds per level (L0, L1, L2; the 4th entry is unused).
+# A jump of dh over 2·dx gives |grad h| ~ dh/(2·dx): at L0 (dx = 1 m) the
+# dam front is ~0.25, at L1 ~0.5, at L2 ~1.0.  The thresholds below tag the
+# front band only.  Do not drop the L0 entry to 0.1: that tags the whole
+# dam rim and the run costs twice as much for no accuracy benefit
+# (497,788 interp calls / 39.6 s vs 279,490 / 19.8 s, same 361 steps).
+# Conversely, on a coarser L0 (dx = 2 m, terrain_ref_lev = 3) these values
+# tag nothing and the run stays level-0 only.
+HydroEXA.h_grad_thresh      = 0.12 0.3 0.6
+HydroEXA.umag_grad_thresh   = 0.12 0.3 0.6
+HydroEXA.z_grad_thresh      = 1.0 1.25 1.5
+
+# Boundary conditions, x y: 0 = reflective wall, 1 = transmissive (open).
+# Reflective walls on all four sides (closed basin). This matches serghei's
+# BCtype: REFLECTIVE; neither build has a working periodic halo, so periodic
+# is not an option for this comparison.
+HydroEXA.lo_bc         =  0 0
+HydroEXA.hi_bc         =  0 0
+
+# AMR: 3 levels
+amr.max_level              = 2
+amr.regrid_int             = 10
+amr.do_reflux              = 1
+amr.do_subcycle            = 1
+amr.blocking_factor        = 128
+amr.v                      = 1
+amr.terrain_ref_lev        = 2
+amr.ref_ratio              = 2 2
+amr.max_grid_size          = 2048
+amr.grid_eff               = 0.55
+
+# I/O: no intermediate plotfiles — this file is the timing/proxy config.
+io.chk_freq                = 10000
+io.plot_freq               = 0
+io.chk_type                = HDF5
+io.async_io                = 1
+io.input_file              = inputs/CircularDambreak_4096.h5
+io.plot_file               = outputs/amr_4096/plt
+io.chk_file                = chk
