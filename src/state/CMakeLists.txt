@@ -20,4 +20,7 @@ if(AMReX_GPU_BACKEND STREQUAL "CUDA")
     )
 elseif(AMReX_GPU_BACKEND STREQUAL "HIP")
     set_source_files_properties(AmrMeshState_Init.cpp AmrMeshState_AMR.cpp AmrMeshState_Physics.cpp AmrMeshState_Utils.cpp PROPERTIES LANGUAGE HIP)
+    set_target_properties(state PROPERTIES
+        HIP_SEPARABLE_COMPILATION ON
+    )
 endif()

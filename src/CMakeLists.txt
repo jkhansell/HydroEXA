@@ -236,6 +236,14 @@ if(AMReX_GPU_BACKEND STREQUAL "CUDA")
 endif()
 
 if(AMReX_GPU_BACKEND STREQUAL "HIP")
+    set_source_files_properties(HydroEXA.cpp HydroEXADriver.cpp PROPERTIES LANGUAGE HIP)
+    # AMReX is built with AMReX_GPU_RDC=ON (relocatable device code), so its
+    # static library needs a HIP device link. Without separable compilation
+    # CMake links host-only and AMReX kernels abort at runtime with
+    # "Cannot find Symbol with name".
+    set_target_properties(HydroEXA PROPERTIES
+        HIP_SEPARABLE_COMPILATION ON
+    )
     # OpenMP::OpenMP_CXX contributes its compile flag only to CXX language
     # compiles. AMReX is built with OpenMP and references the OpenMP runtime,
     # so the HIP link line needs the runtime as well.

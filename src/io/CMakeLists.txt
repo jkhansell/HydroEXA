@@ -24,4 +24,7 @@ if(AMReX_GPU_BACKEND STREQUAL "CUDA")
     )
 elseif(AMReX_GPU_BACKEND STREQUAL "HIP")
     set_source_files_properties(IOHandler.cpp Checkpointer.cpp NativePlotFile.cpp HDF5PlotFile.cpp PROPERTIES LANGUAGE HIP)
+    set_target_properties(io PROPERTIES
+        HIP_SEPARABLE_COMPILATION ON
+    )
 endif()
