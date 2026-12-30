@@ -26,4 +26,7 @@ elseif(AMReX_GPU_BACKEND STREQUAL "HIP")
         ${solvers_sources}
         PROPERTIES LANGUAGE HIP
     )
+    set_target_properties(solvers PROPERTIES
+        HIP_SEPARABLE_COMPILATION ON
+    )
 endif()

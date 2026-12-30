@@ -18,4 +18,7 @@ if(AMReX_GPU_BACKEND STREQUAL "CUDA")
     )
 elseif(AMReX_GPU_BACKEND STREQUAL "HIP")
     set_source_files_properties(MaskedAverageDown.cpp PROPERTIES LANGUAGE HIP)
+    set_target_properties(utils PROPERTIES
+        HIP_SEPARABLE_COMPILATION ON
+    )
 endif()

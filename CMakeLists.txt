@@ -185,11 +185,14 @@ set(HYDROEXA_AMREX_PREFIX
 # -----------------------------------------------------------------------------
 # 5. Stage 1 — HDF5
 # -----------------------------------------------------------------------------
-# HDF5 1.14.6 supports a native CMake build (cmake_minimum_required 3.18), so
+# HDF5 1.14.6+ supports a native CMake build (cmake_minimum_required 3.18), so
 # the autotools stage is gone. CMAKE_C_COMPILER is passed explicitly because
 # ExternalProject starts from a fresh cache: that explicit hand-off is what
 # keeps HDF5 on the same MPI ABI as AMReX and HydroEXA. HDF5 sets
 # CMAKE_POSITION_INDEPENDENT_CODE itself, so no -fPIC CFLAGS hack is needed.
+# ZLIB is required for the deflate filter: PyHydroEXA writes input files with
+# gzip compression and HDF5 plotfiles may request ZLIB@1..9. HDF5 2.4 renamed
+# the option to HDF5_ENABLE_ZLIB_SUPPORT and defaults it OFF.
 ExternalProject_Add(hdf5
     SOURCE_DIR  ${CMAKE_SOURCE_DIR}/tpl/hdf5
     INSTALL_DIR ${HYDROEXA_HDF5_PREFIX}
@@ -200,6 +203,7 @@ ExternalProject_Add(hdf5
         -DBUILD_SHARED_LIBS=OFF
         -DBUILD_STATIC_LIBS=ON
         -DHDF5_ENABLE_PARALLEL=ON
+        -DHDF5_ENABLE_ZLIB_SUPPORT=ON
         -DHDF5_BUILD_HL_LIB=ON
         -DHDF5_BUILD_TOOLS=OFF
         -DHDF5_BUILD_CPP_LIB=OFF
